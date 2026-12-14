@@ -408,5 +408,96 @@
       "errors": []
     }
   },
-  "predictions_file": "C:\\Users\\saibh\\.gemini\\antigravity\\scratch\\track-a-chunks\\_assembled\\predictions\\test_predictions.csv"
+  "handwritten_messy": {
+    "baseline": {
+      "total": 10,
+      "decision_accuracy": 0.5,
+      "rule_citation_accuracy": 0.5,
+      "confusion": {
+        "reject": {
+          "reject": 1,
+          "approve": 2
+        },
+        "approve": {
+          "approve": 4,
+          "reject": 1,
+          "needs_more_info": 1
+        },
+        "needs_more_info": {
+          "approve": 1
+        }
+      },
+      "errors": [
+        {
+          "claim_id": "HW-004",
+          "scenario": "hw_two_night_hotel_within_cap",
+          "expected": "approve (R10)",
+          "predicted": "reject (R3)",
+          "reason": "Baseline: hotel bill exceeds INR 4000."
+        },
+        {
+          "claim_id": "HW-005",
+          "scenario": "hw_l1_train_grade_violation",
+          "expected": "reject (R4)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "HW-006",
+          "scenario": "hw_missing_gst_above_500",
+          "expected": "needs_more_info (R6)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "HW-008",
+          "scenario": "hw_daytime_cab_1130am",
+          "expected": "reject (R2)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "HW-010",
+          "scenario": "hw_unstructured_cab_prose",
+          "expected": "approve (R10)",
+          "predicted": "needs_more_info (R5)",
+          "reason": "Baseline: bill amount missing or unreadable."
+        }
+      ]
+    },
+    "rule_sql_engine": {
+      "total": 10,
+      "decision_accuracy": 0.8,
+      "rule_citation_accuracy": 0.8,
+      "confusion": {
+        "reject": {
+          "reject": 3
+        },
+        "approve": {
+          "approve": 4,
+          "needs_more_info": 2
+        },
+        "needs_more_info": {
+          "needs_more_info": 1
+        }
+      },
+      "errors": [
+        {
+          "claim_id": "HW-009",
+          "scenario": "hw_unstructured_prose_missing_label",
+          "expected": "approve (R10)",
+          "predicted": "needs_more_info (R5)",
+          "reason": "Needs more info: incomplete or unclear bill fields (bill_number)."
+        },
+        {
+          "claim_id": "HW-010",
+          "scenario": "hw_unstructured_cab_prose",
+          "expected": "approve (R10)",
+          "predicted": "needs_more_info (R5)",
+          "reason": "Needs more info: incomplete or unclear bill fields (bill_number, amount)."
+        }
+      ]
+    }
+  },
+  "predictions_file": "C:\\Users\\saibh\\.gemini\\antigravity\\scratch\\track-a-expense-checker\\predictions\\test_predictions.csv"
 }

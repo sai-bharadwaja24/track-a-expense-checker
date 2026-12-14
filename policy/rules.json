@@ -13,7 +13,11 @@
     "category": "cab",
     "rule_text": "Cab rides are reimbursed only for pickups between 21:00 and 05:00 or for airport trips.",
     "max_amount": null,
-    "requires_prior_approval": false
+    "requires_prior_approval": false,
+    "params": {
+      "late_night_start_hour": 21,
+      "late_night_end_hour": 5
+    }
   },
   {
     "rule_number": "R3",
@@ -29,7 +33,17 @@
     "category": "train",
     "rule_text": "L1-L2 grades are eligible for SL, 3AC, or CC; L3-L4 up to 2AC or EC; M1-M2 up to 1AC.",
     "max_amount": null,
-    "requires_prior_approval": false
+    "requires_prior_approval": false,
+    "params": {
+      "grade_allowances": {
+        "L1": ["SL", "SLEEPER", "3AC", "CC"],
+        "L2": ["SL", "SLEEPER", "3AC", "CC"],
+        "L3": ["SL", "SLEEPER", "3AC", "CC", "2AC", "EC"],
+        "L4": ["SL", "SLEEPER", "3AC", "CC", "2AC", "EC"],
+        "M1": ["SL", "SLEEPER", "3AC", "CC", "2AC", "EC", "1AC", "EXECUTIVE"],
+        "M2": ["SL", "SLEEPER", "3AC", "CC", "2AC", "EC", "1AC", "EXECUTIVE"]
+      }
+    }
   },
   {
     "rule_number": "R5",

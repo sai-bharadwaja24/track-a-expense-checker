@@ -63,3 +63,36 @@ def test_extract_pdf_bill(tmp_path: Path) -> None:
     assert parsed["category"] == "cab"
     assert parsed["is_airport_trip"] is True
     assert parsed["amount"] == 480.0
+
+
+def test_subtotal_not_confused_with_total_amount() -> None:
+    """Subtotal above Total Amount must parse the final total, not the subtotal."""
+    bill = (
+        "Vendor: Spice Garden\n"
+        "Bill No: 42\n"
+        "Date: 2026-04-15\n"
+        "Category: meal\n"
+        "GSTIN: 29ABCDE1234F1Z5\n"
+        "Subtotal: 700.00\n"
+        "CGST: 122.50\n"
+        "SGST: 122.50\n"
+        "Total Amount: 945.00\n"
+    )
+    parsed = extract_bill_fields(bill_text=bill)
+    assert parsed["bill_number"] == "42"
+    assert parsed["amount"] == 945.0
+    assert parsed["missing_fields"] == []
+
+
+def test_chocolate_room_not_classified_as_cab() -> None:
+    """Word-boundary matching prevents 'Chocolate Room' from matching 'ola' as a cab."""
+    bill = (
+        "Chocolate Room\n"
+        "Bill No: 9\n"
+        "Date: 2026-04-15\n"
+        "Total Amount: INR 320.00\n"
+    )
+    parsed = extract_bill_fields(bill_text=bill)
+    assert parsed["bill_number"] == "9"
+    assert parsed["category"] != "cab"
+

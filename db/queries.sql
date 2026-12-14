@@ -6,7 +6,9 @@ WITH all_meals AS (
     SELECT c.employee_id, b.bill_date AS claim_date, b.amount, b.bill_id AS source_id
     FROM bills b
     JOIN claims c ON c.claim_id = b.claim_id
+    JOIN decisions d ON d.claim_id = b.claim_id
     WHERE b.category = 'meal'
+      AND d.decision = 'approve'
     UNION ALL
     SELECT h.employee_id, h.claim_date, h.amount, 'hist-' || h.history_id::text AS source_id
     FROM claims_history h

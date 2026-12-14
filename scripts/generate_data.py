@@ -324,8 +324,196 @@ def generate_claims(history_samples: list[dict[str, str]], total_claims: int = 1
     return claims
 
 
+def generate_handwritten_messy_bills() -> list[dict]:
+    """Create 10 hand-written messy bills (including unstructured prose) for honest stress-testing."""
+    return [
+        {
+            "claim_id": "HW-001",
+            "employee_id": "EMP-HW-01",
+            "employee_grade": "L2",
+            "trip_purpose": "Client dinner",
+            "travel_start": "2026-04-14",
+            "travel_end": "2026-04-16",
+            "prior_approval": False,
+            "manager_note": None,
+            "bill_text": (
+                "Spice Garden\nBill No: 42\nDate: 15/04/2026\n"
+                "Category: meal\nGSTIN: 29ABCDE1234F1Z5\n"
+                "Subtotal: 700.00\nCGST: 122.50\nSGST: 122.50\nTotal Amount: 945.00"
+            ),
+            "pdf_path": None,
+            "scenario": "hw_subtotal_vs_total_meal_cap",
+            "expected_decision": "reject",
+            "expected_rule": "R1",
+        },
+        {
+            "claim_id": "HW-002",
+            "employee_id": "EMP-HW-02",
+            "employee_grade": "L2",
+            "trip_purpose": "Snack meeting",
+            "travel_start": "2026-04-14",
+            "travel_end": "2026-04-16",
+            "prior_approval": False,
+            "manager_note": None,
+            "bill_text": (
+                "Chocolate Room Cafe\nReceipt #: 7\nDate: 2026-04-15\n"
+                "Total Amount: INR 360.00"
+            ),
+            "pdf_path": None,
+            "scenario": "hw_chocolate_room_short_bill_no",
+            "expected_decision": "approve",
+            "expected_rule": "R10",
+        },
+        {
+            "claim_id": "HW-003",
+            "employee_id": "EMP-HW-03",
+            "employee_grade": "L3",
+            "trip_purpose": "Airport transfer",
+            "travel_start": "2026-04-14",
+            "travel_end": "2026-04-16",
+            "prior_approval": False,
+            "manager_note": None,
+            "bill_text": (
+                "Uber India\nInvoice # UBR-99\n15 Apr 2026\n"
+                "Airport Drop T2\nGSTIN: 27LMNOP9012Q1Z8\nTotal Fare: Rs. 680.00"
+            ),
+            "pdf_path": None,
+            "scenario": "hw_airport_cab_prose_date",
+            "expected_decision": "approve",
+            "expected_rule": "R10",
+        },
+        {
+            "claim_id": "HW-004",
+            "employee_id": "EMP-HW-04",
+            "employee_grade": "L2",
+            "trip_purpose": "Site visit",
+            "travel_start": "2026-04-14",
+            "travel_end": "2026-04-16",
+            "prior_approval": False,
+            "manager_note": None,
+            "bill_text": (
+                "Hotel Grand Residency\nBill No: GR-12\nDate: 2026-04-15\n"
+                "Stay: 2 nights\nGSTIN: 29ABCDE1234F1Z5\n"
+                "Room Subtotal: 6200\nGrand Total: INR 7000.00"
+            ),
+            "pdf_path": None,
+            "scenario": "hw_two_night_hotel_within_cap",
+            "expected_decision": "approve",
+            "expected_rule": "R10",
+        },
+        {
+            "claim_id": "HW-005",
+            "employee_id": "EMP-HW-05",
+            "employee_grade": "L1",
+            "trip_purpose": "Outstation travel",
+            "travel_start": "2026-04-14",
+            "travel_end": "2026-04-16",
+            "prior_approval": False,
+            "manager_note": None,
+            "bill_text": (
+                "IRCTC E-Ticket\nPNR: 45129876\nDate: 2026-04-15\n"
+                "Class: 2AC\nTotal Fare: INR 1450.00"
+            ),
+            "pdf_path": None,
+            "scenario": "hw_l1_train_grade_violation",
+            "expected_decision": "reject",
+            "expected_rule": "R4",
+        },
+        {
+            "claim_id": "HW-006",
+            "employee_id": "EMP-HW-06",
+            "employee_grade": "L2",
+            "trip_purpose": "Team lunch",
+            "travel_start": "2026-04-14",
+            "travel_end": "2026-04-16",
+            "prior_approval": False,
+            "manager_note": None,
+            "bill_text": (
+                "Dakshin Bistro\nBill No: DB-77\nDate: 2026-04-15\n"
+                "Category: meal\nTotal Amount: INR 620.00"
+            ),
+            "pdf_path": None,
+            "scenario": "hw_missing_gst_above_500",
+            "expected_decision": "needs_more_info",
+            "expected_rule": "R6",
+        },
+        {
+            "claim_id": "HW-007",
+            "employee_id": "EMP-HW-07",
+            "employee_grade": "L2",
+            "trip_purpose": "Weekend deploy",
+            "travel_start": "2026-04-18",
+            "travel_end": "2026-04-19",
+            "prior_approval": False,
+            "manager_note": "Approved weekend production cutover",
+            "bill_text": (
+                "Cafe Aroma\nBill No: CA-88\nDate: 2026-04-18\n"
+                "Category: meal\nTotal Amount: INR 390.00"
+            ),
+            "pdf_path": None,
+            "scenario": "hw_weekend_with_manager_note",
+            "expected_decision": "approve",
+            "expected_rule": "R10",
+        },
+        {
+            "claim_id": "HW-008",
+            "employee_id": "EMP-HW-08",
+            "employee_grade": "L2",
+            "trip_purpose": "Evening commute",
+            "travel_start": "2026-04-14",
+            "travel_end": "2026-04-16",
+            "prior_approval": False,
+            "manager_note": None,
+            "bill_text": (
+                "CityLink Taxi\nReceipt # CL-19\nDate: 2026-04-15\n"
+                "Pickup Time: 11:30 AM\nTotal Amount: INR 280.00"
+            ),
+            "pdf_path": None,
+            "scenario": "hw_daytime_cab_1130am",
+            "expected_decision": "reject",
+            "expected_rule": "R2",
+        },
+        {
+            "claim_id": "HW-009",
+            "employee_id": "EMP-HW-09",
+            "employee_grade": "L3",
+            "trip_purpose": "Client lunch",
+            "travel_start": "2026-04-14",
+            "travel_end": "2026-04-16",
+            "prior_approval": False,
+            "manager_note": None,
+            "bill_text": (
+                "Paid Rs 410 in cash to Sharma Dhaba on 2026-04-15 for lunch with client, "
+                "receipt slip 18A enclosed."
+            ),
+            "pdf_path": None,
+            "scenario": "hw_unstructured_prose_missing_label",
+            "expected_decision": "approve",
+            "expected_rule": "R10",
+        },
+        {
+            "claim_id": "HW-010",
+            "employee_id": "EMP-HW-10",
+            "employee_grade": "L3",
+            "trip_purpose": "Late cab",
+            "travel_start": "2026-04-14",
+            "travel_end": "2026-04-16",
+            "prior_approval": False,
+            "manager_note": None,
+            "bill_text": (
+                "Booked QuickRide cab at 10:15 PM on 2026-04-15 from office to home, "
+                "driver charged 340 rupees on trip 902."
+            ),
+            "pdf_path": None,
+            "scenario": "hw_unstructured_cab_prose",
+            "expected_decision": "approve",
+            "expected_rule": "R10",
+        },
+    ]
+
+
 def main() -> None:
-    """Generate 50,000 history rows and synthetic claims into data/generated/."""
+    """Generate 50,000 history rows, synthetic claims, and handwritten messy slice."""
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     history_csv = DATA_DIR / "claims_history_50k.csv"
     samples = generate_history_csv(history_csv, num_rows=50000, seed=SEED)
@@ -344,7 +532,14 @@ def main() -> None:
         for row in claims:
             fh.write(json.dumps(row) + "\n")
 
+    handwritten = generate_handwritten_messy_bills()
+    hw_path = DATA_DIR / "handwritten_messy.jsonl"
+    with hw_path.open("w", encoding="utf-8") as fh:
+        for row in handwritten:
+            fh.write(json.dumps(row) + "\n")
+
     print(f"Generated {len(claims)} claims -> {all_claims_path}")
+    print(f"Generated {len(handwritten)} handwritten messy claims -> {hw_path}")
     print(f"Generated 50k+ history rows -> {history_csv}")
 
 

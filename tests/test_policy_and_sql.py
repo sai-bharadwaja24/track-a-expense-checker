@@ -168,3 +168,177 @@ def test_hotel_cab_train_and_weekend_rules(tmp_path: Path) -> None:
     res_wk = evaluate_claim(weekend_claim, engine, settings, rag)
     assert res_wk["decision"] == "needs_more_info"
     assert res_wk["rule_number"] == "R9"
+
+
+def test_resubmitted_claim_id_updates_bill_no_meal_bypass(tmp_path: Path) -> None:
+    """Resubmitting C1 with a higher bill must update bills atomically so C2 cannot bypass R1."""
+    engine, settings, rag = _setup_db(tmp_path)
+
+    c1_small = {
+        "claim_id": "C1",
+        "employee_id": "EMP-BYPASS",
+        "employee_grade": "L2",
+        "trip_purpose": "Client travel",
+        "travel_start": "2026-04-15",
+        "travel_end": "2026-04-15",
+        "prior_approval": False,
+        "manager_note": None,
+        "bill_text": (
+            "Vendor: Cafe Aroma\nBill No: B-100\nDate: 2026-04-15\n"
+            "Category: meal\nTotal Amount: INR 100.00"
+        ),
+    }
+    assert evaluate_claim(c1_small, engine, settings, rag)["decision"] == "approve"
+
+    c1_updated = dict(
+        c1_small,
+        bill_text=(
+            "Vendor: Cafe Aroma\nBill No: B-700A\nDate: 2026-04-15\n"
+            "Category: meal\nGSTIN: 29ABCDE1234F1Z5\nTotal Amount: INR 700.00"
+        ),
+    )
+    assert evaluate_claim(c1_updated, engine, settings, rag)["decision"] == "approve"
+
+    c2 = dict(
+        c1_small,
+        claim_id="C2",
+        bill_text=(
+            "Vendor: Spice Garden\nBill No: B-700B\nDate: 2026-04-15\n"
+            "Category: meal\nGSTIN: 29ABCDE1234F1Z5\nTotal Amount: INR 700.00"
+        ),
+    )
+    res_c2 = evaluate_claim(c2, engine, settings, rag)
+    assert res_c2["decision"] == "reject"
+    assert res_c2["rule_number"] == "R1"
+
+
+def test_rejected_meal_does_not_count_toward_daily_cap(tmp_path: Path) -> None:
+    """Rejected INR 900 meal must not block a valid INR 100 meal on the same day."""
+    engine, settings, rag = _setup_db(tmp_path)
+
+    big_meal = {
+        "claim_id": "CLM-REJ-900",
+        "employee_id": "EMP-MEAL-OK",
+        "employee_grade": "L2",
+        "trip_purpose": "Dinner",
+        "travel_start": "2026-04-15",
+        "travel_end": "2026-04-15",
+        "prior_approval": False,
+        "manager_note": None,
+        "bill_text": (
+            "Vendor: Spice Garden\nBill No: M-900\nDate: 2026-04-15\n"
+            "Category: meal\nGSTIN: 29ABCDE1234F1Z5\nTotal Amount: INR 900.00"
+        ),
+    }
+    res_big = evaluate_claim(big_meal, engine, settings, rag)
+    assert res_big["decision"] == "reject"
+    assert res_big["rule_number"] == "R1"
+
+    small_meal = dict(
+        big_meal,
+        claim_id="CLM-APP-100",
+        bill_text=(
+            "Vendor: Cafe Aroma\nBill No: M-100\nDate: 2026-04-15\n"
+            "Category: meal\nTotal Amount: INR 100.00"
+        ),
+    )
+    res_small = evaluate_claim(small_meal, engine, settings, rag)
+    assert res_small["decision"] == "approve"
+    assert res_small["rule_number"] == "R10"
+
+
+def test_needs_more_info_resubmitted_with_gst_not_blocked_as_duplicate(tmp_path: Path) -> None:
+    """Resubmitting a corrected bill after needs_more_info must not trigger duplicate R7."""
+    engine, settings, rag = _setup_db(tmp_path)
+
+    missing_gst = {
+        "claim_id": "CLM-NMI-1",
+        "employee_id": "EMP-CORR",
+        "employee_grade": "L2",
+        "trip_purpose": "Client meal",
+        "travel_start": "2026-04-15",
+        "travel_end": "2026-04-15",
+        "prior_approval": False,
+        "manager_note": None,
+        "bill_text": (
+            "Vendor: Dakshin Bistro\nBill No: DB-550\nDate: 2026-04-15\n"
+            "Category: meal\nTotal Amount: INR 550.00"
+        ),
+    }
+    res1 = evaluate_claim(missing_gst, engine, settings, rag)
+    assert res1["decision"] == "needs_more_info"
+    assert res1["rule_number"] == "R6"
+
+    corrected_new_claim = dict(
+        missing_gst,
+        claim_id="CLM-NMI-2",
+        bill_text=(
+            "Vendor: Dakshin Bistro\nBill No: DB-550\nDate: 2026-04-15\n"
+            "Category: meal\nGSTIN: 29ABCDE1234F1Z5\nTotal Amount: INR 550.00"
+        ),
+    )
+    res2 = evaluate_claim(corrected_new_claim, engine, settings, rag)
+    assert res2["decision"] == "approve"
+    assert res2["rule_number"] == "R10"
+
+
+def test_vendor_corp_suffix_duplicate_blocked(tmp_path: Path) -> None:
+    """Adding 'Pvt Ltd' to a vendor name must still be caught as a duplicate."""
+    engine, settings, rag = _setup_db(tmp_path)
+
+    c1 = {
+        "claim_id": "CLM-CORP-1",
+        "employee_id": "EMP-CORP-1",
+        "employee_grade": "L2",
+        "trip_purpose": "Meal",
+        "travel_start": "2026-04-15",
+        "travel_end": "2026-04-15",
+        "prior_approval": False,
+        "manager_note": None,
+        "bill_text": (
+            "Vendor: Spice Garden\nBill No: SG-42\nDate: 2026-04-15\n"
+            "Category: meal\nTotal Amount: INR 420.00"
+        ),
+    }
+    c2 = dict(
+        c1,
+        claim_id="CLM-CORP-2",
+        employee_id="EMP-CORP-2",
+        bill_text=(
+            "Vendor: Spice Garden Pvt. Ltd.\nBill No: SG-42\nDate: 2026-04-15\n"
+            "Category: meal\nTotal Amount: INR 420.00"
+        ),
+    )
+    assert evaluate_claim(c1, engine, settings, rag)["decision"] == "approve"
+    res2 = evaluate_claim(c2, engine, settings, rag)
+    assert res2["decision"] == "reject"
+    assert res2["rule_number"] == "R7"
+
+
+def test_rules_json_drives_thresholds(tmp_path: Path) -> None:
+    """Changing R1.max_amount in loaded rules must change the decision outcome."""
+    engine, settings, _ = _setup_db(tmp_path)
+    custom_rules = load_policy_rules()
+    for r in custom_rules:
+        if r["rule_number"] == "R1":
+            r["max_amount"] = 1000.0
+    custom_rag = PolicyRetriever(custom_rules)
+
+    claim = {
+        "claim_id": "CLM-DYN-1",
+        "employee_id": "EMP-DYN",
+        "employee_grade": "L2",
+        "trip_purpose": "Dinner",
+        "travel_start": "2026-04-15",
+        "travel_end": "2026-04-15",
+        "prior_approval": False,
+        "manager_note": None,
+        "bill_text": (
+            "Vendor: Spice Garden\nBill No: DYN-900\nDate: 2026-04-15\n"
+            "Category: meal\nGSTIN: 29ABCDE1234F1Z5\nTotal Amount: INR 900.00"
+        ),
+    }
+    res = evaluate_claim(claim, engine, settings, custom_rag)
+    assert res["decision"] == "approve"
+    assert res["rule_number"] == "R10"
+

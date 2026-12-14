@@ -1,8 +1,6 @@
 -- Track A: Expense Claim Checker — Core PostgreSQL Schema
 -- Lean relational schema with strict keys, CHECK constraints, and duplicate-bill protection.
 
-CREATE EXTENSION IF NOT EXISTS vector;
-
 CREATE TABLE IF NOT EXISTS policy_rules (
     rule_number VARCHAR(16) PRIMARY KEY,
     title TEXT NOT NULL,
@@ -36,13 +34,16 @@ CREATE TABLE IF NOT EXISTS bills (
     amount NUMERIC(10, 2) NOT NULL CHECK (amount >= 0),
     category VARCHAR(32) NOT NULL CHECK (category IN ('meal', 'cab', 'hotel', 'train', 'other')),
     gst_number VARCHAR(20),
+    claim_status VARCHAR(24) NOT NULL DEFAULT 'approve' CHECK (claim_status IN ('approve', 'reject', 'needs_more_info')),
     raw_extracted JSONB NOT NULL DEFAULT '{}'::jsonb,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- Core requirement: prevent duplicate bills at the database layer
+-- Core requirement: prevent duplicate finalized bills at the database layer,
+-- while allowing corrections of needs_more_info submissions.
 CREATE UNIQUE INDEX IF NOT EXISTS uq_bills_duplicate
-    ON bills (vendor_norm, bill_number, bill_date, amount);
+    ON bills (vendor_norm, bill_number, bill_date, amount)
+    WHERE claim_status != 'needs_more_info';
 
 CREATE TABLE IF NOT EXISTS decisions (
     decision_id SERIAL PRIMARY KEY,

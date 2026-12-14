@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import re
 from contextlib import contextmanager
-from datetime import date
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -14,6 +13,8 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
 from src.core.config import PROJECT_ROOT
+
+CORP_SUFFIXES = {"pvt", "private", "ltd", "limited", "llp", "inc", "corp", "llc", "co"}
 
 SQLITE_SCHEMA_STATEMENTS = [
     """
@@ -51,13 +52,15 @@ SQLITE_SCHEMA_STATEMENTS = [
         amount REAL NOT NULL CHECK (amount >= 0),
         category TEXT NOT NULL CHECK (category IN ('meal', 'cab', 'hotel', 'train', 'other')),
         gst_number TEXT,
+        claim_status TEXT NOT NULL DEFAULT 'approve' CHECK (claim_status IN ('approve', 'reject', 'needs_more_info')),
         raw_extracted TEXT NOT NULL DEFAULT '{}',
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
     """,
     """
     CREATE UNIQUE INDEX IF NOT EXISTS uq_bills_duplicate
-        ON bills (vendor_norm, bill_number, bill_date, amount);
+        ON bills (vendor_norm, bill_number, bill_date, amount)
+        WHERE claim_status != 'needs_more_info';
     """,
     """
     CREATE TABLE IF NOT EXISTS decisions (
@@ -100,9 +103,12 @@ SQLITE_SCHEMA_STATEMENTS = [
 
 
 def normalize_vendor(vendor: str) -> str:
-    """Normalize vendor names for reliable duplicate detection."""
+    """Normalize vendor names and strip trailing corporate entity suffixes."""
     cleaned = re.sub(r"[^a-z0-9\s]", " ", (vendor or "").lower())
-    return re.sub(r"\s+", " ", cleaned).strip()
+    tokens = cleaned.split()
+    while len(tokens) > 1 and tokens[-1] in CORP_SUFFIXES:
+        tokens.pop()
+    return " ".join(tokens).strip()
 
 
 def build_engine(database_url: str) -> Engine:
@@ -180,17 +186,19 @@ def compute_daily_meal_total(
     bill_date: str,
     exclude_claim_id: str | None = None,
 ) -> float:
-    """Compute existing daily meal total for an employee/date via SQL window function."""
+    """Compute approved daily meal total for an employee/date via SQL window function."""
     sql = text(
         """
         WITH all_meals AS (
             SELECT c.employee_id AS employee_id, CAST(b.bill_date AS TEXT) AS claim_date, b.amount AS amount
             FROM bills b
             JOIN claims c ON c.claim_id = b.claim_id
+            JOIN decisions d ON d.claim_id = b.claim_id
             WHERE b.category = 'meal'
+              AND d.decision = 'approve'
               AND c.employee_id = :employee_id
               AND CAST(b.bill_date AS TEXT) = :bill_date
-              AND (:exclude_claim_id IS NULL OR c.claim_id != :exclude_claim_id)
+              AND (CAST(:exclude_claim_id AS TEXT) IS NULL OR c.claim_id != :exclude_claim_id)
             UNION ALL
             SELECT h.employee_id AS employee_id, CAST(h.claim_date AS TEXT) AS claim_date, h.amount AS amount
             FROM claims_history h
@@ -228,7 +236,10 @@ def check_duplicate_bill(
     amount: float,
     exclude_claim_id: str | None = None,
 ) -> dict[str, Any] | None:
-    """Check both active bills and 50k claims_history for duplicate submissions."""
+    """Check finalized active bills and 50k claims_history for duplicate submissions.
+
+    Claims currently marked needs_more_info are excluded so users can resubmit corrected bills.
+    """
     if not vendor_norm or not bill_number or not bill_date:
         return None
     sql = text(
@@ -236,11 +247,13 @@ def check_duplicate_bill(
         SELECT 'bills' AS source_table, b.claim_id AS matched_id, c.employee_id AS employee_id
         FROM bills b
         JOIN claims c ON c.claim_id = b.claim_id
+        JOIN decisions d ON d.claim_id = b.claim_id
         WHERE b.vendor_norm = :vendor_norm
           AND b.bill_number = :bill_number
           AND CAST(b.bill_date AS TEXT) = :bill_date
           AND ABS(b.amount - :amount) < 0.01
-          AND (:exclude_claim_id IS NULL OR b.claim_id != :exclude_claim_id)
+          AND d.decision != 'needs_more_info'
+          AND (CAST(:exclude_claim_id AS TEXT) IS NULL OR b.claim_id != :exclude_claim_id)
         UNION ALL
         SELECT 'claims_history' AS source_table, CAST(h.history_id AS TEXT) AS matched_id, h.employee_id AS employee_id
         FROM claims_history h
@@ -280,7 +293,7 @@ def get_employee_claims(
                vendor, bill_number, amount, category
         FROM claims_history
         WHERE employee_id = :employee_id
-          AND claim_date BETWEEN :start_date AND :end_date
+          AND CAST(claim_date AS TEXT) BETWEEN :start_date AND :end_date
         ORDER BY claim_date DESC
         LIMIT 100
         """
@@ -304,8 +317,8 @@ def save_claim_and_decision(
 ) -> dict[str, Any]:
     """Persist claim, bill, decision, and audit log atomically in one transaction.
 
-    Handles unique duplicate-bill index violations explicitly by recording a rejection
-    with rule R7 and an audit event instead of crashing.
+    Updates existing bill rows on claim_id resubmission so claim/bill/decision stay
+    consistent, and handles duplicate-bill unique index violations explicitly.
     """
     is_sqlite = engine.dialect.name == "sqlite"
     claim_id = claim["claim_id"]
@@ -332,7 +345,11 @@ def save_claim_and_decision(
                     :travel_start, :travel_end, :prior_approval, :manager_note
                 )
                 ON CONFLICT (claim_id) DO UPDATE SET
+                    employee_id = EXCLUDED.employee_id,
+                    employee_grade = EXCLUDED.employee_grade,
                     trip_purpose = EXCLUDED.trip_purpose,
+                    travel_start = EXCLUDED.travel_start,
+                    travel_end = EXCLUDED.travel_end,
                     prior_approval = EXCLUDED.prior_approval,
                     manager_note = EXCLUDED.manager_note
                 """
@@ -404,13 +421,22 @@ def save_claim_and_decision(
                     """
                     INSERT INTO bills (
                         bill_id, claim_id, vendor, vendor_norm, bill_number,
-                        bill_date, amount, category, gst_number, raw_extracted
+                        bill_date, amount, category, gst_number, claim_status, raw_extracted
                     )
                     VALUES (
                         :bill_id, :claim_id, :vendor, :vendor_norm, :bill_number,
-                        :bill_date, :amount, :category, :gst_number, :raw_extracted
+                        :bill_date, :amount, :category, :gst_number, :claim_status, :raw_extracted
                     )
-                    ON CONFLICT (bill_id) DO NOTHING
+                    ON CONFLICT (bill_id) DO UPDATE SET
+                        vendor = EXCLUDED.vendor,
+                        vendor_norm = EXCLUDED.vendor_norm,
+                        bill_number = EXCLUDED.bill_number,
+                        bill_date = EXCLUDED.bill_date,
+                        amount = EXCLUDED.amount,
+                        category = EXCLUDED.category,
+                        gst_number = EXCLUDED.gst_number,
+                        claim_status = EXCLUDED.claim_status,
+                        raw_extracted = EXCLUDED.raw_extracted
                     """
                 ),
                 {
@@ -423,6 +449,7 @@ def save_claim_and_decision(
                     "amount": amount,
                     "category": category,
                     "gst_number": extracted.get("gst_number"),
+                    "claim_status": decision,
                     "raw_extracted": json.dumps(extracted),
                 },
             )

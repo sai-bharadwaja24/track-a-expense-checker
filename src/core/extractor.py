@@ -19,18 +19,47 @@ DATE_PATTERNS = [
     (re.compile(r"\b(\d{1,2}\s+[A-Za-z]{3}\s+\d{4})\b"), "%d %b %Y"),
 ]
 BILL_NO_REGEX = re.compile(
-    r"(?:bill\s*(?:no|number|#)|invoice\s*(?:no|number|#)|receipt\s*(?:no|#)|pnr)\s*[:#-]?\s*([A-Z0-9/-]{3,32})",
+    r"(?:bill[ \t]*(?:no|number|#)|invoice[ \t]*(?:no|number|#)|receipt[ \t]*(?:no|#)|pnr)"
+    r"[ \t]*[:#-]?[ \t]*([A-Z0-9][A-Z0-9/-]{0,31})",
     re.IGNORECASE,
 )
-VENDOR_REGEX = re.compile(r"(?:vendor|merchant|restaurant|hotel|operator|provider)\s*[:\-]\s*(.+)", re.IGNORECASE)
-AMOUNT_LINE_REGEX = re.compile(
-    r"(?:total\s*(?:amount|payable|fare|bill)?|grand\s*total|net\s*amount|amount)\s*[:\-]?\s*(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d{1,2})?|\?{2,}|n/?a|unclear)",
+VENDOR_REGEX = re.compile(r"(?:vendor|merchant|restaurant|hotel|operator|provider)[ \t]*[:\-][ \t]*(.+)", re.IGNORECASE)
+
+SUBTOTAL_OR_TAX_REGEX = re.compile(
+    r"\b(?:sub[\s-]?total|cgst|sgst|igst|gst\s*@|tax|discount|tip)\b",
+    re.IGNORECASE,
+)
+FINAL_TOTAL_LINE_REGEX = re.compile(
+    r"\b(?:grand\s+total|net\s+payable|total\s+payable|total\s+amount|net\s+amount|amount\s+payable|total\s+fare|total\s+bill|total)\b"
+    r"[ \t]*[:\-]?[ \t]*(?:rs\.?|inr|₹)?[ \t]*([\d,]+(?:\.\d{1,2})?|\?{2,}|n/?a|unclear)",
+    re.IGNORECASE,
+)
+AMOUNT_FALLBACK_LINE_REGEX = re.compile(
+    r"\b(?:bill\s+amount|amount)\b"
+    r"[ \t]*[:\-]?[ \t]*(?:rs\.?|inr|₹)?[ \t]*([\d,]+(?:\.\d{1,2})?|\?{2,}|n/?a|unclear)",
     re.IGNORECASE,
 )
 CURRENCY_FALLBACK_REGEX = re.compile(r"(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)", re.IGNORECASE)
 TIME_REGEX = re.compile(r"\b(?:pickup\s*time|time|ride\s*time)\s*[:\-]?\s*(\d{1,2}):(\d{2})\s*(am|pm)?\b", re.IGNORECASE)
 NIGHTS_REGEX = re.compile(r"\b(\d+)\s*night(?:s)?\b", re.IGNORECASE)
 TRAIN_CLASS_REGEX = re.compile(r"\b(1AC|2AC|3AC|CC|EC|SL|Sleeper|Executive)\b", re.IGNORECASE)
+
+MEAL_KEYWORDS = re.compile(
+    r"\b(?:restaurant|cafe|bistro|bakery|kitchen|meal|lunch|dinner|breakfast|thali|biryani|food|dining)\b",
+    re.IGNORECASE,
+)
+CAB_KEYWORDS = re.compile(
+    r"\b(?:uber|ola|rapido|cab|taxi|ride|pickup|airport\s+drop)\b",
+    re.IGNORECASE,
+)
+HOTEL_KEYWORDS = re.compile(
+    r"\b(?:hotel|residency|inn|suites|check-in|nights?|room\s+tariff)\b",
+    re.IGNORECASE,
+)
+TRAIN_KEYWORDS = re.compile(
+    r"\b(?:irctc|train|railway|pnr|1ac|2ac|3ac|sleeper)\b",
+    re.IGNORECASE,
+)
 
 
 def extract_text_from_pdf(pdf_path: str | Path) -> str:
@@ -56,37 +85,57 @@ def _parse_date(text: str) -> str | None:
 
 
 def _parse_category(text: str) -> str:
-    """Infer expense category from bill contents."""
-    low = text.lower()
-    explicit = re.search(r"category\s*[:\-]\s*(meal|cab|hotel|train|other)", low)
+    """Infer expense category using word-boundary keywords."""
+    explicit = re.search(r"\bcategory\s*[:\-]\s*(meal|cab|hotel|train|other)\b", text, re.IGNORECASE)
     if explicit:
-        return explicit.group(1)
-    if any(k in low for k in ("restaurant", "cafe", "meal", "lunch", "dinner", "breakfast", "thali", "biryani")):
+        return explicit.group(1).lower()
+    if MEAL_KEYWORDS.search(text):
         return "meal"
-    if any(k in low for k in ("uber", "ola", "cab", "taxi", "ride", "pickup", "airport drop")):
+    if CAB_KEYWORDS.search(text):
         return "cab"
-    if any(k in low for k in ("hotel", "residency", "inn", "check-in", "nights", "room tariff")):
+    if HOTEL_KEYWORDS.search(text):
         return "hotel"
-    if any(k in low for k in ("irctc", "train", "railway", "pnr", "1ac", "2ac", "3ac", "sleeper")):
+    if TRAIN_KEYWORDS.search(text):
         return "train"
     return "other"
 
 
+def _token_to_amount(token: str) -> tuple[float | None, bool]:
+    """Convert an extracted numeric/unclear token into (amount, has_unclear_total)."""
+    cleaned = token.strip().lower()
+    if "?" in cleaned or cleaned in ("na", "n/a", "unclear"):
+        return None, True
+    try:
+        return float(cleaned.replace(",", "")), False
+    except ValueError:
+        return None, True
+
+
 def _parse_amount(text: str) -> tuple[float | None, bool]:
-    """Parse bill total and detect unclear/illegible or contradictory totals."""
+    """Parse final bill total, ignoring subtotals/taxes, and flag unclear totals."""
     low = text.lower()
     if any(marker in low for marker in ("total unclear", "illegible", "smudged", "amount: ???", "total: ???", "approx")):
         return None, True
 
-    match = AMOUNT_LINE_REGEX.search(text)
-    if match:
-        token = match.group(1).strip().lower()
-        if "?" in token or token in ("na", "n/a", "unclear"):
-            return None, True
-        try:
-            return float(token.replace(",", "")), False
-        except ValueError:
-            return None, True
+    lines = text.splitlines()
+    final_matches: list[str] = []
+    fallback_matches: list[str] = []
+
+    for line in lines:
+        if SUBTOTAL_OR_TAX_REGEX.search(line) and not re.search(r"\bgrand\s+total\b|\btotal\s+payable\b", line, re.IGNORECASE):
+            continue
+        m_final = FINAL_TOTAL_LINE_REGEX.search(line)
+        if m_final:
+            final_matches.append(m_final.group(1))
+            continue
+        m_amt = AMOUNT_FALLBACK_LINE_REGEX.search(line)
+        if m_amt:
+            fallback_matches.append(m_amt.group(1))
+
+    if final_matches:
+        return _token_to_amount(final_matches[-1])
+    if fallback_matches:
+        return _token_to_amount(fallback_matches[-1])
 
     amounts = []
     for m in CURRENCY_FALLBACK_REGEX.finditer(text):
@@ -97,7 +146,6 @@ def _parse_amount(text: str) -> tuple[float | None, bool]:
     if len(amounts) == 1:
         return amounts[0], False
     if len(amounts) > 1:
-        # Multiple currency values without an explicit Total line -> ambiguous
         return None, True
     return None, False
 
@@ -160,7 +208,7 @@ def extract_bill_fields(
     vendor = vendor_match.group(1).strip() if vendor_match else None
     if not vendor and text_content:
         first_line = text_content.splitlines()[0].strip()
-        if first_line and not first_line.lower().startswith(("bill", "invoice", "date", "amount")):
+        if first_line and not first_line.lower().startswith(("bill", "invoice", "date", "amount", "subtotal")):
             vendor = first_line[:120]
 
     bill_no_match = BILL_NO_REGEX.search(text_content)
@@ -174,7 +222,7 @@ def extract_bill_fields(
     gst_number = gst_match.group(1).upper() if gst_match else None
 
     cab_hour = _parse_cab_hour(text_content)
-    is_airport_trip = "airport" in text_content.lower()
+    is_airport_trip = bool(re.search(r"\bairport\b", text_content, re.IGNORECASE))
 
     nights_match = NIGHTS_REGEX.search(text_content)
     hotel_nights = int(nights_match.group(1)) if nights_match else 1
@@ -182,7 +230,6 @@ def extract_bill_fields(
     train_match = TRAIN_CLASS_REGEX.search(text_content)
     train_class = train_match.group(1).upper() if train_match else None
 
-    # Optional Gemini LLM refinement for missing fields
     llm_data = _llm_extract_fields(text_content, gemini_api_key, gemini_model)
     if llm_data:
         vendor = vendor or llm_data.get("vendor")

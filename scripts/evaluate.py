@@ -115,7 +115,22 @@ def run_evaluation(database_url: str | None = None) -> dict[str, Any]:
     test_base_metrics = _score_predictions(test_labels, test_base_preds)
     test_sys_metrics = _score_predictions(test_labels, test_sys_preds)
 
-    # 3. Export committed predictions file in template format
+    # 3. Handwritten messy prose stress-test (honest error analysis beyond templates)
+    hw_path = data_dir / "handwritten_messy.jsonl"
+    hw_summary = None
+    if hw_path.exists():
+        hw_records = _resolve_pdf_paths(
+            [json.loads(l) for l in hw_path.read_text(encoding="utf-8").splitlines() if l.strip()]
+        )
+        _reset_eval_tables(engine)
+        hw_base_preds = [evaluate_baseline(r) for r in hw_records]
+        hw_sys_preds = [evaluate_claim(r, engine=engine, settings=settings, retriever=retriever, persist=True) for r in hw_records]
+        hw_summary = {
+            "baseline": _score_predictions(hw_records, hw_base_preds),
+            "rule_sql_engine": _score_predictions(hw_records, hw_sys_preds),
+        }
+
+    # 4. Export committed predictions file in template format
     pred_dir = PROJECT_ROOT / "predictions"
     pred_dir.mkdir(parents=True, exist_ok=True)
     pred_csv = pred_dir / "test_predictions.csv"
@@ -128,6 +143,7 @@ def run_evaluation(database_url: str | None = None) -> dict[str, Any]:
     summary = {
         "dev": {"baseline": dev_base_metrics, "hybrid_sql_rag": dev_sys_metrics},
         "sealed_test": {"baseline": test_base_metrics, "hybrid_sql_rag": test_sys_metrics},
+        "handwritten_messy": hw_summary,
         "predictions_file": str(pred_csv),
     }
 
@@ -138,15 +154,24 @@ def run_evaluation(database_url: str | None = None) -> dict[str, Any]:
     print(
         f"Dev Set (n={dev_sys_metrics['total']}): "
         f"Baseline Acc={dev_base_metrics['decision_accuracy']:.2%} | "
-        f"Hybrid Acc={dev_sys_metrics['decision_accuracy']:.2%} | "
+        f"Engine Acc={dev_sys_metrics['decision_accuracy']:.2%} | "
         f"Rule Citation Acc={dev_sys_metrics['rule_citation_accuracy']:.2%}"
     )
     print(
         f"Sealed Test (n={test_sys_metrics['total']}): "
         f"Baseline Acc={test_base_metrics['decision_accuracy']:.2%} | "
-        f"Hybrid Acc={test_sys_metrics['decision_accuracy']:.2%} | "
+        f"Engine Acc={test_sys_metrics['decision_accuracy']:.2%} | "
         f"Rule Citation Acc={test_sys_metrics['rule_citation_accuracy']:.2%}"
     )
+    if hw_summary:
+        hw_eng = hw_summary["rule_sql_engine"]
+        hw_base = hw_summary["baseline"]
+        print(
+            f"Handwritten Messy Slice (n={hw_eng['total']}): "
+            f"Baseline Acc={hw_base['decision_accuracy']:.2%} | "
+            f"Engine Acc={hw_eng['decision_accuracy']:.2%} | "
+            f"Errors={len(hw_eng['errors'])}"
+        )
     print(f"Predictions written -> {pred_csv}")
     return summary
 

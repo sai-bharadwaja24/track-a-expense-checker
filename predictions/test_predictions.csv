@@ -1,6 +1,6 @@
 claim_id,decision,rule_number,reason
 CLM-0090,needs_more_info,R5,Needs more info: incomplete or unclear bill fields (amount).
-CLM-0076,reject,R2,Rejected: cab pickup at 13:00 is not after 21:00 and not an airport trip.
+CLM-0076,reject,R2,Rejected: cab pickup at 13:00 is outside 21:00-05:00 and not an airport trip.
 CLM-0069,approve,R10,"Approved: claim complies with all policy limits, dates, GST, and uniqueness checks."
 CLM-0102,needs_more_info,R6,Needs more info: meal bill of INR 650.00 (> 500) is missing a valid GSTIN.
 CLM-0037,reject,R1,Rejected: employee daily meal total INR 1352.68 (prior 0.00 + current 1352.68) exceeds INR 800/day cap.
@@ -13,12 +13,12 @@ CLM-0057,approve,R10,"Approved: claim complies with all policy limits, dates, GS
 CLM-0070,approve,R10,"Approved: claim complies with all policy limits, dates, GST, and uniqueness checks."
 CLM-0029,reject,R3,Rejected: hotel rate INR 6788.16/night exceeds INR 4000 without prior approval.
 CLM-0042,needs_more_info,R9,Needs more info: weekend bill (2026-05-03) requires a manager_note.
-CLM-0066,reject,R2,Rejected: cab pickup at 10:00 is not after 21:00 and not an airport trip.
+CLM-0066,reject,R2,Rejected: cab pickup at 10:00 is outside 21:00-05:00 and not an airport trip.
 CLM-0105,reject,R1,Rejected: employee daily meal total INR 910.00 (prior 450.00 + current 460.00) exceeds INR 800/day cap.
 CLM-0018,approve,R10,"Approved: claim complies with all policy limits, dates, GST, and uniqueness checks."
-CLM-0059,reject,R2,Rejected: cab pickup at 10:00 is not after 21:00 and not an airport trip.
+CLM-0059,reject,R2,Rejected: cab pickup at 10:00 is outside 21:00-05:00 and not an airport trip.
 CLM-0086,approve,R10,"Approved: claim complies with all policy limits, dates, GST, and uniqueness checks."
-CLM-0020,reject,R2,Rejected: cab pickup at 10:00 is not after 21:00 and not an airport trip.
+CLM-0020,reject,R2,Rejected: cab pickup at 10:00 is outside 21:00-05:00 and not an airport trip.
 CLM-0081,needs_more_info,R5,Needs more info: incomplete or unclear bill fields (bill_number).
 CLM-0097,approve,R10,"Approved: claim complies with all policy limits, dates, GST, and uniqueness checks."
 CLM-0003,reject,R1,Rejected: employee daily meal total INR 969.62 (prior 0.00 + current 969.62) exceeds INR 800/day cap.
@@ -31,6 +31,6 @@ CLM-0056,approve,R10,"Approved: claim complies with all policy limits, dates, GS
 CLM-0055,approve,R10,"Approved: claim complies with all policy limits, dates, GST, and uniqueness checks."
 CLM-0063,reject,R8,Rejected: bill date 2026-05-04 is outside approved travel window 2026-04-28 to 2026-04-30.
 CLM-0036,approve,R10,"Approved: claim complies with all policy limits, dates, GST, and uniqueness checks."
-CLM-0103,reject,R2,Rejected: cab pickup at 16:00 is not after 21:00 and not an airport trip.
+CLM-0103,reject,R2,Rejected: cab pickup at 16:00 is outside 21:00-05:00 and not an airport trip.
 CLM-0052,needs_more_info,R5,Needs more info: incomplete or unclear bill fields (amount).
 CLM-0021,approve,R10,"Approved: claim complies with all policy limits, dates, GST, and uniqueness checks."
