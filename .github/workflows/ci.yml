@@ -1,0 +1,29 @@
+name: Track A CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned dependencies
+        run: pip install -r requirements.txt
+      - name: Generate synthetic data & sealed split
+        run: |
+          python scripts/generate_data.py
+          python scripts/split_data.py
+      - name: Load DB, benchmark queries, and evaluate
+        run: |
+          python scripts/load_db.py
+          python scripts/benchmark_queries.py
+          python scripts/evaluate.py
+      - name: Run automated test suite
+        run: pytest -v
