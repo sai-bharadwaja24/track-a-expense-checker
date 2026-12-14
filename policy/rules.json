@@ -1,0 +1,82 @@
+[
+  {
+    "rule_number": "R1",
+    "title": "Daily Meal Reimbursement Cap",
+    "category": "meal",
+    "rule_text": "Employee meals are capped at INR 800 per calendar day across all meal bills submitted for that employee and date.",
+    "max_amount": 800.0,
+    "requires_prior_approval": false
+  },
+  {
+    "rule_number": "R2",
+    "title": "Cab Late-Night and Airport Eligibility",
+    "category": "cab",
+    "rule_text": "Cab rides are reimbursed only for pickups between 21:00 and 05:00 or for airport trips.",
+    "max_amount": null,
+    "requires_prior_approval": false
+  },
+  {
+    "rule_number": "R3",
+    "title": "Hotel Nightly Cap and Prior Approval",
+    "category": "hotel",
+    "rule_text": "Hotel stays costing more than INR 4000 per night require documented prior approval; otherwise the claim is rejected.",
+    "max_amount": 4000.0,
+    "requires_prior_approval": true
+  },
+  {
+    "rule_number": "R4",
+    "title": "Train Travel Class by Employee Grade",
+    "category": "train",
+    "rule_text": "L1-L2 grades are eligible for SL, 3AC, or CC; L3-L4 up to 2AC or EC; M1-M2 up to 1AC.",
+    "max_amount": null,
+    "requires_prior_approval": false
+  },
+  {
+    "rule_number": "R5",
+    "title": "Complete and Legible Bill Fields",
+    "category": "general",
+    "rule_text": "Bills missing vendor, bill number, date, or having unclear totals must be routed to needs_more_info.",
+    "max_amount": null,
+    "requires_prior_approval": false
+  },
+  {
+    "rule_number": "R6",
+    "title": "Mandatory GSTIN Above INR 500",
+    "category": "general",
+    "rule_text": "Non-train bills exceeding INR 500 must display a valid 15-character GSTIN; missing GSTIN routes to needs_more_info.",
+    "max_amount": 500.0,
+    "requires_prior_approval": false
+  },
+  {
+    "rule_number": "R7",
+    "title": "Duplicate Bill Prohibition",
+    "category": "duplicate",
+    "rule_text": "Duplicate bills matching vendor, bill number, bill date, and amount in active or historical claims are rejected.",
+    "max_amount": null,
+    "requires_prior_approval": false
+  },
+  {
+    "rule_number": "R8",
+    "title": "Trip Travel Date Alignment",
+    "category": "general",
+    "rule_text": "Bill date must fall within the approved travel_start to travel_end window on the claim form.",
+    "max_amount": null,
+    "requires_prior_approval": false
+  },
+  {
+    "rule_number": "R9",
+    "title": "Weekend Claim Manager Note",
+    "category": "general",
+    "rule_text": "Expense bills dated on Saturday or Sunday require a manager_note justifying weekend business travel; otherwise needs_more_info.",
+    "max_amount": null,
+    "requires_prior_approval": false
+  },
+  {
+    "rule_number": "R10",
+    "title": "Compliant Claim Approval",
+    "category": "general",
+    "rule_text": "Claims that satisfy all completeness, category, cross-claim, duplicate, and date rules are approved.",
+    "max_amount": null,
+    "requires_prior_approval": false
+  }
+]
