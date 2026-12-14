@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+.ruff_cache/
+
+# Secrets & local config
+.env
+.env.local
+
+# Generated large data & local DB volumes (scripts recreate these)
+data/generated/
+data/raw/
+*.parquet
+*.db
+*.sqlite
+pgdata/
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
