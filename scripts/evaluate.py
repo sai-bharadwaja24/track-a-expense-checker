@@ -18,6 +18,7 @@ from src.core.baseline import evaluate_baseline
 from src.core.config import load_settings
 from src.core.db import build_engine
 from src.core.decision_engine import evaluate_claim
+from src.core.directory import compute_expense_fingerprint
 from src.core.policy_rag import PolicyRetriever, load_policy_rules
 
 
@@ -113,9 +114,32 @@ def run_dev_evaluation(database_url: str | None = None) -> dict[str, Any]:
             [json.loads(l) for l in hw_path.read_text(encoding="utf-8").splitlines() if l.strip()]
         )
         reset_eval_tables(engine)
+        hw_verified = {
+            "HW-007": {
+                "claim_id": "HW-007",
+                "employee_id": "EMP-HW-07",
+                "expense_fingerprint": compute_expense_fingerprint(
+                    vendor_norm="cafe aroma",
+                    bill_number="CA-88",
+                    bill_date="2026-04-18",
+                    amount=390.00,
+                    category="meal",
+                ),
+                "approval_type": "weekend_manager_approval",
+                "approved_by": "ops-lead",
+                "approved_at": "2026-04-18T10:00:00+00:00",
+            },
+        }
         hw_base_preds = [evaluate_baseline(r) for r in hw_records]
         hw_sys_preds = [
-            evaluate_claim(r, engine=engine, settings=settings, retriever=retriever, persist=True)
+            evaluate_claim(
+                r,
+                engine=engine,
+                settings=settings,
+                retriever=retriever,
+                persist=True,
+                verified_approvals=hw_verified,
+            )
             for r in hw_records
         ]
         hw_summary = {

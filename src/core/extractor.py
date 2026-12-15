@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
+import shutil
+import subprocess
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import pymupdf
 import requests
+
+logger = logging.getLogger(__name__)
 
 GST_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 VALID_GST_STATE_CODES = {f"{i:02d}" for i in range(1, 39)} | {"97", "99"}
@@ -104,13 +109,80 @@ def validate_gstin(gstin: str | None) -> tuple[bool, str | None]:
     return True, None
 
 
-def extract_text_from_pdf(pdf_path: str | Path) -> str:
-    """Extract plain text from a PDF expense bill using PyMuPDF."""
+def _run_tesseract_on_png(png_bytes: bytes) -> str:
+    """Run local tesseract binary on PNG bytes via stdin/stdout."""
+    proc = subprocess.run(
+        ["tesseract", "stdin", "stdout", "--psm", "6"],
+        input=png_bytes,
+        capture_output=True,
+        timeout=15,
+        check=True,
+    )
+    return proc.stdout.decode("utf-8", errors="replace").strip()
+
+
+def extract_text_from_pdf_with_meta(
+    pdf_path: str | Path,
+    ocr_callable: Callable[[bytes], str] | None = None,
+) -> dict[str, Any]:
+    """Inspect each PDF page individually: extract digital text or run OCR on image-only pages."""
     path = Path(pdf_path)
     if not path.exists():
         raise FileNotFoundError(f"Bill PDF not found: {path}")
+
+    page_texts: list[str] = []
+    digital_pages = 0
+    ocr_pages_attempted = 0
+    ocr_pages_succeeded = 0
+    ocr_errors: list[str] = []
+
     with pymupdf.open(path) as doc:
-        return "\n".join(page.get_text("text") for page in doc).strip()
+        for page_idx, page in enumerate(doc, start=1):
+            page_digital = page.get_text("text").strip()
+            if len(page_digital) >= 10:
+                digital_pages += 1
+                page_texts.append(page_digital)
+                continue
+
+            ocr_pages_attempted += 1
+            if ocr_callable is None and shutil.which("tesseract") is None:
+                msg = f"Page {page_idx}: scanned PDF page detected, but tesseract OCR binary is unavailable."
+                logger.warning(msg)
+                ocr_errors.append(msg)
+                continue
+
+            ocr_fn = ocr_callable or _run_tesseract_on_png
+            try:
+                pix = page.get_pixmap(dpi=200)
+                ocr_chunk = (ocr_fn(pix.tobytes("png")) or "").strip()
+                if ocr_chunk:
+                    ocr_pages_succeeded += 1
+                    page_texts.append(ocr_chunk)
+                else:
+                    ocr_errors.append(f"Page {page_idx}: OCR produced empty text.")
+            except Exception as exc:
+                msg = f"Page {page_idx}: PDF OCR fallback failed ({exc})"
+                logger.warning(msg)
+                ocr_errors.append(msg)
+
+    combined = "\n".join(page_texts).strip()
+    return {
+        "text": combined,
+        "digital_pages": digital_pages,
+        "ocr_attempted": ocr_pages_attempted > 0,
+        "ocr_succeeded": ocr_pages_succeeded > 0,
+        "ocr_pages_attempted": ocr_pages_attempted,
+        "ocr_pages_succeeded": ocr_pages_succeeded,
+        "ocr_error": "; ".join(ocr_errors) if ocr_errors else None,
+    }
+
+
+def extract_text_from_pdf(
+    pdf_path: str | Path,
+    ocr_callable: Callable[[bytes], str] | None = None,
+) -> str:
+    """Extract plain text from a PDF expense bill using PyMuPDF with OCR fallback."""
+    return extract_text_from_pdf_with_meta(pdf_path, ocr_callable=ocr_callable)["text"]
 
 
 def _parse_date(text: str) -> tuple[str | None, bool]:
@@ -247,11 +319,29 @@ def extract_bill_fields(
     pdf_path: str | Path | None = None,
     gemini_api_key: str = "",
     gemini_model: str = "gemini-2.5-flash",
+    ocr_callable: Callable[[bytes], str] | None = None,
 ) -> dict[str, Any]:
     """Extract normalized claim bill fields from text or PDF with strict validation tracking."""
     text_content = (bill_text or "").strip()
+    ocr_meta = {
+        "digital_pages": 0,
+        "ocr_attempted": False,
+        "ocr_succeeded": False,
+        "ocr_pages_attempted": 0,
+        "ocr_pages_succeeded": 0,
+        "ocr_error": None,
+    }
     if not text_content and pdf_path:
-        text_content = extract_text_from_pdf(pdf_path)
+        pdf_res = extract_text_from_pdf_with_meta(pdf_path, ocr_callable=ocr_callable)
+        text_content = pdf_res["text"]
+        ocr_meta = {
+            "digital_pages": pdf_res["digital_pages"],
+            "ocr_attempted": pdf_res["ocr_attempted"],
+            "ocr_succeeded": pdf_res["ocr_succeeded"],
+            "ocr_pages_attempted": pdf_res["ocr_pages_attempted"],
+            "ocr_pages_succeeded": pdf_res["ocr_pages_succeeded"],
+            "ocr_error": pdf_res["ocr_error"],
+        }
 
     vendor_match = VENDOR_REGEX.search(text_content)
     vendor = vendor_match.group(1).strip() if vendor_match else None
@@ -328,6 +418,11 @@ def extract_bill_fields(
     if category == "other":
         missing_fields.append("category")
 
+    if ocr_meta["ocr_succeeded"]:
+        src_label = "ocr+llm+regex" if llm_data else "ocr+regex"
+    else:
+        src_label = "llm+regex" if llm_data else "regex"
+
     return {
         "vendor": vendor,
         "bill_number": bill_number,
@@ -346,5 +441,11 @@ def extract_bill_fields(
         "has_invalid_amount": has_invalid_amount,
         "has_invalid_date": has_invalid_date,
         "missing_fields": missing_fields,
-        "extraction_source": "llm+regex" if llm_data else "regex",
+        "digital_pages": ocr_meta["digital_pages"],
+        "ocr_attempted": ocr_meta["ocr_attempted"],
+        "ocr_succeeded": ocr_meta["ocr_succeeded"],
+        "ocr_pages_attempted": ocr_meta["ocr_pages_attempted"],
+        "ocr_pages_succeeded": ocr_meta["ocr_pages_succeeded"],
+        "ocr_error": ocr_meta["ocr_error"],
+        "extraction_source": src_label,
     }

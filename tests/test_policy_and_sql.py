@@ -6,11 +6,14 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import pytest
 from sqlalchemy import text
+from sqlalchemy.engine import make_url
 
-from src.core.config import load_settings
+from src.core.config import build_postgres_url, load_settings, validate_database_url
 from src.core.db import build_engine, init_schema, upsert_policy_rules
 from src.core.decision_engine import evaluate_claim
+from src.core.directory import compute_expense_fingerprint, verify_claim_approval
 from src.core.policy_rag import PolicyRetriever, load_policy_rules
 
 VALID_GST = "29ABCDE1234F1ZW"
@@ -507,6 +510,254 @@ def test_rules_json_drives_thresholds(tmp_path: Path) -> None:
     assert res["rule_number"] == "R10"
 
 
+def test_grade_spoofing_and_forged_approvals_unit(tmp_path: Path) -> None:
+    """Untrusted client grade and self-attested approvals must not bypass R4, R3, or R9."""
+    engine, settings, rag = _setup_db(tmp_path)
+    directory = {"EMP-L1": {"grade": "L1", "active": True}}
+
+    # Spoofed grade M2 on EMP-L1 -> directory L1 rejects 1AC train
+    spoof_train = {
+        "claim_id": "UNIT-SPOOF-1",
+        "employee_id": "EMP-L1",
+        "employee_grade": "M2",
+        "trip_purpose": "Travel",
+        "travel_start": "2026-04-15",
+        "travel_end": "2026-04-15",
+        "prior_approval": False,
+        "manager_note": None,
+        "bill_text": (
+            "Vendor: IRCTC\nBill No: PNR-U1\nDate: 2026-04-15\n"
+            "Category: train\nClass: 1AC\nTotal Amount: INR 2100.00"
+        ),
+    }
+    res_spoof = evaluate_claim(
+        spoof_train,
+        engine,
+        settings,
+        rag,
+        employee_directory=directory,
+        verified_approvals={},
+    )
+    assert res_spoof["decision"] == "reject"
+    assert res_spoof["rule_number"] == "R4"
+    assert res_spoof["evidence"]["trust_checks"]["grade_spoof_detected"] is True
+
+    # Forged prior_approval=True on hotel > 4000 -> rejected under R3
+    forged_hotel = {
+        "claim_id": "UNIT-FORGE-H",
+        "employee_id": "EMP-L1",
+        "trip_purpose": "Stay",
+        "travel_start": "2026-04-15",
+        "travel_end": "2026-04-15",
+        "prior_approval": True,
+        "manager_note": None,
+        "bill_text": (
+            f"Vendor: Grand Residency\nBill No: UH-1\nDate: 2026-04-15\n"
+            f"Category: hotel\nStay: 1 night\nGSTIN: {VALID_GST}\nTotal Amount: INR 5000.00"
+        ),
+    }
+    res_hotel = evaluate_claim(
+        forged_hotel,
+        engine,
+        settings,
+        rag,
+        employee_directory=directory,
+        verified_approvals={},
+    )
+    assert res_hotel["decision"] == "reject"
+    assert res_hotel["rule_number"] == "R3"
+    assert res_hotel["evidence"]["trust_checks"]["unverified_prior_approval_claim"] is True
+
+    # Forged weekend manager_note without server-verified manager approval -> needs_more_info under R9
+    forged_wk = {
+        "claim_id": "UNIT-FORGE-WK",
+        "employee_id": "EMP-L1",
+        "trip_purpose": "Weekend work",
+        "travel_start": "2026-04-18",
+        "travel_end": "2026-04-18",
+        "prior_approval": False,
+        "manager_note": "Self-written approval",
+        "bill_text": (
+            "Vendor: Cafe Aroma\nBill No: UWK-1\nDate: 2026-04-18\n"
+            "Category: meal\nTotal Amount: INR 300.00"
+        ),
+    }
+    res_wk = evaluate_claim(
+        forged_wk,
+        engine,
+        settings,
+        rag,
+        employee_directory=directory,
+        verified_approvals={},
+    )
+    assert res_wk["decision"] == "needs_more_info"
+    assert res_wk["rule_number"] == "R9"
+    assert res_wk["evidence"]["trust_checks"]["unverified_manager_note_claim"] is True
+
+
+def test_bound_verified_approval_enforces_claim_employee_and_expense(tmp_path: Path) -> None:
+    """Bound approvals must validate schema, claim_id, employee_id, expense_fingerprint, and type."""
+    engine, settings, rag = _setup_db(tmp_path)
+    directory = {
+        "EMP-L1": {"grade": "L1", "active": True},
+        "EMP-L2": {"grade": "L2", "active": True},
+    }
+    hotel_fp = compute_expense_fingerprint("grand residency", "UH-OK", "2026-04-15", 5000.0, "hotel")
+    weekend_fp = compute_expense_fingerprint("cafe aroma", "UWK-OK", "2026-04-18", 300.0, "meal")
+
+    approvals = {
+        "UNIT-BOUND-HOTEL-OK": {
+            "claim_id": "UNIT-BOUND-HOTEL-OK",
+            "employee_id": "EMP-L1",
+            "expense_fingerprint": hotel_fp,
+            "approval_type": "hotel_prior_approval",
+            "approved_by": "director-ops",
+            "approved_at": "2026-04-14T18:00:00+00:00",
+        },
+        "UNIT-BOUND-HOTEL-REUSE": {
+            "claim_id": "UNIT-BOUND-HOTEL-REUSE",
+            "employee_id": "EMP-L1",
+            "expense_fingerprint": hotel_fp,
+            "approval_type": "hotel_prior_approval",
+            "approved_by": "director-ops",
+            "approved_at": "2026-04-14T18:00:00+00:00",
+        },
+        "UNIT-BOUND-EMP-MISMATCH": {
+            "claim_id": "UNIT-BOUND-EMP-MISMATCH",
+            "employee_id": "EMP-L1",
+            "expense_fingerprint": compute_expense_fingerprint(
+                "grand residency", "UH-MISMATCH", "2026-04-15", 5100.0, "hotel"
+            ),
+            "approval_type": "hotel_prior_approval",
+            "approved_by": "director-ops",
+            "approved_at": "2026-04-14T18:00:00+00:00",
+        },
+        "UNIT-BOUND-WK-OK": {
+            "claim_id": "UNIT-BOUND-WK-OK",
+            "employee_id": "EMP-L1",
+            "expense_fingerprint": weekend_fp,
+            "approval_type": "weekend_manager_approval",
+            "approved_by": "mgr-eng",
+            "approved_at": "2026-04-18T11:00:00+00:00",
+        },
+        "UNIT-BOUND-INVALID-RECORD": {
+            "claim_id": "UNIT-BOUND-INVALID-RECORD",
+            "employee_id": "EMP-L1",
+            "expense_fingerprint": hotel_fp,
+            "approval_type": "hotel_prior_approval",
+            "approved_by": "director-ops",
+            "approved_at": "2026-04-14T18:00:00",  # naive timestamp without timezone
+        },
+    }
+
+    hotel_ok = {
+        "claim_id": "UNIT-BOUND-HOTEL-OK",
+        "employee_id": "EMP-L1",
+        "trip_purpose": "Summit",
+        "travel_start": "2026-04-15",
+        "travel_end": "2026-04-15",
+        "bill_text": (
+            f"Vendor: Grand Residency\nBill No: UH-OK\nDate: 2026-04-15\n"
+            f"Category: hotel\nStay: 1 night\nGSTIN: {VALID_GST}\nTotal Amount: INR 5000.00"
+        ),
+    }
+    res_ok = evaluate_claim(
+        hotel_ok, engine, settings, rag, employee_directory=directory, verified_approvals=approvals
+    )
+    assert res_ok["decision"] == "approve"
+    assert res_ok["rule_number"] == "R10"
+    assert res_ok["evidence"]["trust_checks"]["verified_prior_approval"] is True
+
+    # Weekend bound approval succeeds
+    wk_ok = {
+        "claim_id": "UNIT-BOUND-WK-OK",
+        "employee_id": "EMP-L1",
+        "trip_purpose": "Weekend deploy",
+        "travel_start": "2026-04-18",
+        "travel_end": "2026-04-18",
+        "bill_text": (
+            "Vendor: Cafe Aroma\nBill No: UWK-OK\nDate: 2026-04-18\n"
+            "Category: meal\nTotal Amount: INR 300.00"
+        ),
+    }
+    res_wk_ok = evaluate_claim(
+        wk_ok, engine, settings, rag, employee_directory=directory, verified_approvals=approvals
+    )
+    assert res_wk_ok["decision"] == "approve"
+    assert res_wk_ok["evidence"]["trust_checks"]["verified_manager_approval"] is True
+
+    # Reuse approval on different bill amount/number -> rejected under R3
+    hotel_reuse = dict(
+        hotel_ok,
+        claim_id="UNIT-BOUND-HOTEL-REUSE",
+        bill_text=(
+            f"Vendor: Grand Residency\nBill No: UH-DIFF\nDate: 2026-04-15\n"
+            f"Category: hotel\nStay: 1 night\nGSTIN: {VALID_GST}\nTotal Amount: INR 5250.00"
+        ),
+    )
+    res_reuse = evaluate_claim(
+        hotel_reuse, engine, settings, rag, employee_directory=directory, verified_approvals=approvals
+    )
+    assert res_reuse["decision"] == "reject"
+    assert res_reuse["rule_number"] == "R3"
+    assert "expense_fingerprint" in res_reuse["evidence"]["trust_checks"]["hotel_approval_binding_error"]
+
+    # Employee mismatch -> rejected under R3
+    hotel_mismatch = dict(
+        hotel_ok,
+        claim_id="UNIT-BOUND-EMP-MISMATCH",
+        employee_id="EMP-L2",
+        bill_text=(
+            f"Vendor: Grand Residency\nBill No: UH-MISMATCH\nDate: 2026-04-15\n"
+            f"Category: hotel\nStay: 1 night\nGSTIN: {VALID_GST}\nTotal Amount: INR 5100.00"
+        ),
+    )
+    res_mismatch = evaluate_claim(
+        hotel_mismatch, engine, settings, rag, employee_directory=directory, verified_approvals=approvals
+    )
+    assert res_mismatch["decision"] == "reject"
+    assert res_mismatch["rule_number"] == "R3"
+    assert "employee_id" in res_mismatch["evidence"]["trust_checks"]["hotel_approval_binding_error"]
+
+    # Direct verify_claim_approval checks missing record, claim_id mismatch, wrong approval_type, and naive timestamp
+    ok_missing, rec_missing, err_missing = verify_claim_approval(
+        None,
+        claim_id="OTHER-CLAIM",
+        employee_id="EMP-L1",
+        expense_fingerprint=hotel_fp,
+        required_type="hotel_prior_approval",
+    )
+    assert ok_missing is False and rec_missing is None and err_missing is None
+
+    # Re-keyed record pointing to another claim_id must fail claim_id binding
+    ok_stolen, rec_stolen, err_stolen = verify_claim_approval(
+        approvals["UNIT-BOUND-HOTEL-OK"],
+        claim_id="CLM-STOLEN",
+        employee_id="EMP-L1",
+        expense_fingerprint=hotel_fp,
+        required_type="hotel_prior_approval",
+    )
+    assert ok_stolen is False and rec_stolen is None and err_stolen is not None and "claim_id mismatch" in err_stolen
+
+    ok_type, rec_type, err_type = verify_claim_approval(
+        approvals["UNIT-BOUND-HOTEL-OK"],
+        claim_id="UNIT-BOUND-HOTEL-OK",
+        employee_id="EMP-L1",
+        expense_fingerprint=hotel_fp,
+        required_type="weekend_manager_approval",
+    )
+    assert ok_type is False and rec_type is None and err_type is not None and "Approval type" in err_type
+
+    ok_naive, rec_naive, err_naive = verify_claim_approval(
+        approvals["UNIT-BOUND-INVALID-RECORD"],
+        claim_id="UNIT-BOUND-INVALID-RECORD",
+        employee_id="EMP-L1",
+        expense_fingerprint=hotel_fp,
+        required_type="hotel_prior_approval",
+    )
+    assert ok_naive is False and rec_naive is None and err_naive is not None and "Invalid verified approval record" in err_naive
+
+
 def test_llm_reasoning_pydantic_validation_and_deterministic_override(tmp_path: Path) -> None:
     """Verify retrieved rules reach LLM prompt, invalid LLM schema falls back, and SQL overrides LLM."""
     engine, settings, rag = _setup_db(tmp_path)
@@ -570,3 +821,33 @@ def test_llm_reasoning_pydantic_validation_and_deterministic_override(tmp_path: 
     res_bad = evaluate_claim(claim_bad_llm, engine, settings, rag, llm_callable=_bad_llm)
     assert res_bad["decision"] == "approve"
     assert res_bad["evidence"]["llm_reasoning"]["validation_status"] == "fallback_after_invalid_llm_output"
+
+
+def test_postgres_url_builder_handles_reserved_characters(monkeypatch) -> None:
+    """Postgres passwords/usernames with URL-reserved characters must round-trip safely."""
+    special_pw = "p@ss:w/ord#?%20&!"
+    special_user = "app:user@org"
+    monkeypatch.setenv("DB_BACKEND", "postgresql")
+    monkeypatch.setenv("POSTGRES_USER", special_user)
+    monkeypatch.setenv("POSTGRES_PASSWORD", special_pw)
+    monkeypatch.setenv("POSTGRES_HOST", "postgres")
+    monkeypatch.setenv("POSTGRES_PORT", "5432")
+    monkeypatch.setenv("POSTGRES_DB", "expense_checker")
+    monkeypatch.setenv("DATABASE_URL", "sqlite:///./ignored_when_db_backend_postgresql.db")
+
+    settings = load_settings()
+    parsed = make_url(settings.database_url)
+    assert parsed.drivername == "postgresql+psycopg"
+    assert parsed.username == special_user
+    assert parsed.password == special_pw
+    assert parsed.host == "postgres"
+    assert parsed.port == 5432
+    assert parsed.database == "expense_checker"
+
+    # Unescaped '@' inside manual DATABASE_URL must fail validation
+    with pytest.raises(ValueError, match="unescaped '@'"):
+        validate_database_url("postgresql+psycopg://user:p@ss@postgres:5432/expense_checker")
+
+    # Invalid port must raise ValueError
+    with pytest.raises(ValueError, match="POSTGRES_PORT"):
+        build_postgres_url("user", "pw", "postgres", "99999", "expense_checker")

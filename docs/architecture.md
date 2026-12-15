@@ -1,23 +1,25 @@
 # Architecture
 
 ## System Pipeline
-Every claim passes through six explicit stages implemented across `src/core/`:
+Every expense claim passes through explicit, verifiable stages implemented across `src/core/` and `src/api/`:
 
 ```
 Bill PDF / Text
-  -> Structured Expense Extraction (src/core/extractor.py)
+  -> API Key RBAC + Trusted Employee Directory & Verified Approval Check (src/api/auth.py, src/core/directory.py)
+  -> Per-Page Digital / OCR Expense Extraction (src/core/extractor.py)
   -> Policy Retrieval via TF-IDF (src/core/policy_rag.py)
   -> LLM-Assisted Reasoning with Retrieved Policy Evidence + Strict Pydantic Validation (src/core/reasoning.py)
   -> Deterministic SQL & Policy Enforcement Driven by policy/rules.json (src/core/decision_engine.py, src/core/db.py)
-  -> Final Decision + Structured Evidence + Atomic Audit Log
+  -> Final Decision + Structured Evidence (including trust_checks) + Atomic Audit Log
 ```
 
-1. **Structured Extraction (`src/core/extractor.py`):** Extracts `vendor`, `bill_number`, `bill_date`, `amount`, `category`, `gst_number` (with mod-36 GSTIN checksum validation), `cab_hour`, `is_airport_trip`, `hotel_nights`, and `train_class`, while flagging negative amounts, invalid dates, unknown categories, and missing fields.
-2. **Policy Retrieval (`src/core/policy_rag.py`):** Indexes numbered rules from `policy/rules.json` using TF-IDF (1–2 n-grams) and surfaces relevant category and general rules via `retrieve_for_claim`.
-3. **LLM-Assisted Reasoning (`src/core/reasoning.py`):** `build_reasoning_prompt` embeds the retrieved policy evidence into the reasoning prompt and requires exact rule citations (`R1`–`R10`). Output is strictly validated against `LLMReasoningOutput` (Pydantic v2); invalid or ungrounded outputs trigger a safe grounded fallback.
+1. **Identity, Directory & Approval Trust (`src/api/auth.py`, `src/core/directory.py`):**
+   - `X-API-Key` RBAC enforces constant-time lookup, rejects duplicate/ambiguous keys at startup, and restricts `employee` callers to their own `employee_id`.
+   - `employee_grade` is always resolved from the server-side directory (`policy/employee_directory.json`); client-supplied grades are flagged (`grade_spoof_detected`) if mismatched and never trusted.
+   - Client-supplied `prior_approval` and `manager_note` are recorded as self-attested only; `R3` and `R9` require server-verified `VerifiedApprovalRecord` entries cryptographically bound to `claim_id`, `employee_id`, SHA-256 `expense_fingerprint` (`vendor_norm|bill_number|bill_date|amount|category`), `approval_type`, `approved_by`, and timezone-aware `approved_at`.
+2. **Per-Page Mixed PDF Extraction (`src/core/extractor.py`):** Each PDF page is inspected individually: digital text pages use `page.get_text("text")`, while image-only pages invoke Tesseract OCR (`200 DPI` PNG) and combine in exact page order. Includes mod-36 GSTIN checksum validation and negative/invalid date checks.
+3. **Policy Retrieval & LLM Reasoning (`src/core/policy_rag.py`, `src/core/reasoning.py`):** TF-IDF retrieves relevant rules (`R1`–`R10`); `build_reasoning_prompt` grounds reasoning in retrieved rules and enforces strict `LLMReasoningOutput` Pydantic validation with safe fallback.
 4. **Deterministic SQL & Policy Enforcement (`src/core/decision_engine.py`, `src/core/db.py`):**
-   - Authoritative final checks driven by `policy/rules.json` thresholds (`R1`–`R10`), including missing train class (`R4` → `needs_more_info`), invalid/missing GSTIN (`R6` → `needs_more_info`), and incomplete/invalid fields (`R5` → `needs_more_info`).
-   - Duplicate bill detection across finalized active `bills` (`decision != 'needs_more_info'`) and `claims_history`, reinforced by partial unique index `uq_bills_duplicate ... WHERE claim_status != 'needs_more_info'`.
-   - Daily meal cap aggregation in SQL via `SUM(amount) OVER (PARTITION BY employee_id, claim_date)` summing only `approve`d active meal bills plus historical meals.
-   - Atomic ACID persistence (`save_claim_and_decision`) storing full `evidence` in `audit_log.details`.
-5. **Serving API (`src/api/main.py`):** FastAPI service exposing `/health`, `/version`, `/claims/check`, `/employees/{employee_id}/history`, `/audit/{claim_id}`, and OpenAPI docs at `/docs`.
+   - Authoritative rules (`R1`–`R10`) driven by `policy/rules.json`.
+   - Partial unique index `uq_bills_duplicate ... WHERE claim_status != 'needs_more_info'` + SQL window aggregation (`SUM(amount) OVER (PARTITION BY employee_id, claim_date)`) over `approve`d meal bills only.
+   - Atomic ACID persistence writing `claims`, `bills`, `decisions`, and `audit_log` (including full `evidence`) in one transaction.

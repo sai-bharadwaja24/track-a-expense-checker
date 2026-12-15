@@ -1,0 +1,5 @@
+{
+  "EMP-501": {"grade": "L1", "department": "Engineering", "active": true},
+  "EMP-999": {"grade": "M1", "department": "Finance", "active": true},
+  "EMP-0101": {"grade": "L2", "department": "Operations", "active": true}
+}
