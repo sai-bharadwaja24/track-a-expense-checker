@@ -16,22 +16,24 @@ jobs:
           python-version: "3.12"
       - name: Install pinned dependencies
         run: pip install -r requirements.txt
-      - name: Generate synthetic data & sealed split
+      - name: Verify required scripts exist and holdout data is absent
         run: |
-          if [ -f scripts/generate_data.py ] && [ -f scripts/split_data.py ]; then
-            python scripts/generate_data.py
-            python scripts/split_data.py
-          else
-            echo "Skipping synthetic data generation: scripts/generate_data.py or scripts/split_data.py not found."
-          fi
-      - name: Load DB, benchmark queries, and evaluate
+          test -f scripts/generate_data.py
+          test -f scripts/split_data.py
+          test -f scripts/load_db.py
+          test -f scripts/benchmark_queries.py
+          test -f scripts/evaluate.py
+          test ! -e data/holdout
+      - name: Syntax and bytecode lint check
+        run: python -m compileall -q src scripts tests
+      - name: Generate development data & dev split (no holdout labels)
         run: |
-          if [ -f scripts/load_db.py ] && [ -f scripts/benchmark_queries.py ] && [ -f scripts/evaluate.py ]; then
-            python scripts/load_db.py
-            python scripts/benchmark_queries.py
-            python scripts/evaluate.py
-          else
-            echo "Skipping DB load, benchmark, and evaluation: scripts not found."
-          fi
+          python scripts/generate_data.py
+          python scripts/split_data.py
+      - name: Load DB, benchmark queries, and evaluate dev set only
+        run: |
+          python scripts/load_db.py
+          python scripts/benchmark_queries.py
+          python scripts/evaluate.py
       - name: Run automated test suite
         run: pytest -v
