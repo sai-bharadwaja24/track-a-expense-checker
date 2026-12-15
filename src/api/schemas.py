@@ -12,8 +12,11 @@ class ClaimCheckRequest(BaseModel):
     """Input payload combining claim form metadata and raw bill text."""
 
     claim_id: str = Field(..., min_length=2, max_length=64, examples=["CLM-API-001"])
-    employee_id: str = Field(..., min_length=2, max_length=32, examples=["EMP-0101"])
-    employee_grade: Literal["L1", "L2", "L3", "L4", "M1", "M2"] = "L2"
+    employee_id: str = Field(..., min_length=2, max_length=32, examples=["EMP-501"])
+    employee_grade: Literal["L1", "L2", "L3", "L4", "M1", "M2"] | None = Field(
+        default=None,
+        description="Optional client-supplied hint; overridden by trusted server-side employee directory.",
+    )
     trip_purpose: str = Field(..., min_length=2, max_length=500)
     travel_start: date
     travel_end: date

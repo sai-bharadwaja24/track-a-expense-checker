@@ -1,0 +1,11 @@
+{
+  "generated_at_utc": "2026-12-15T10:47:54.687297+00:00",
+  "generator_version": "holdout-gen-v1.1",
+  "generator_code_sha256": "f6500e79599276492795d3843d3380a2a2d8d44ba33824626bffa8ee471bdfa7",
+  "generator_git_dirty": false,
+  "dataset_fingerprint_sha256": "d473e1b13788b71bb13a90418900184aa692bd12622cb8d72a33a56d4bb12040",
+  "labels_fingerprint_sha256": "534dfd85fcc20c006f39788167498eff39a017adddd0584f4139345a9b313a05",
+  "claim_count": 40,
+  "code_commit_sha": "f7791d8c1cfbabbe3b9d63d07f57744bbbae0075",
+  "labels_storage_policy": "external_only_outside_repo"
+}

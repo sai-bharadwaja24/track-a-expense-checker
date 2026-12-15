@@ -6,10 +6,19 @@ import logging
 from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Security
 from fastapi.responses import RedirectResponse
 from sqlalchemy import text
 
+from src.api.auth import (
+    AuthPrincipal,
+    api_key_header,
+    authenticate_key,
+    load_auth_tokens_from_env,
+    require_employee_scope,
+    require_roles,
+    validate_auth_tokens,
+)
 from src.api.schemas import (
     ClaimCheckRequest,
     ClaimCheckResponse,
@@ -19,6 +28,7 @@ from src.api.schemas import (
 from src.core.config import load_settings
 from src.core.db import build_engine, get_employee_claims, init_schema, upsert_policy_rules
 from src.core.decision_engine import evaluate_claim
+from src.core.directory import load_employee_directory, load_verified_approvals
 from src.core.policy_rag import PolicyRetriever, load_policy_rules
 
 logging.basicConfig(
@@ -28,10 +38,24 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
-def create_app(database_url: str | None = None) -> FastAPI:
+def create_app(
+    database_url: str | None = None,
+    auth_tokens: dict[str, AuthPrincipal] | None = None,
+    employee_directory: dict[str, dict[str, Any]] | None = None,
+    verified_approvals: dict[str, dict[str, Any]] | None = None,
+) -> FastAPI:
     """Create and configure a FastAPI instance wired to PostgreSQL or SQLite."""
     settings = load_settings(database_url)
     rules = load_policy_rules()
+    configured_tokens = validate_auth_tokens(
+        auth_tokens if auth_tokens is not None else load_auth_tokens_from_env()
+    )
+    trusted_directory = (
+        employee_directory if employee_directory is not None else load_employee_directory()
+    )
+    trusted_approvals = (
+        verified_approvals if verified_approvals is not None else load_verified_approvals()
+    )
 
     @asynccontextmanager
     async def lifespan(fastapi_app: FastAPI) -> AsyncIterator[None]:
@@ -54,6 +78,14 @@ def create_app(database_url: str | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.engine = None
     app.state.retriever = None
+    app.state.auth_tokens = configured_tokens
+    app.state.employee_directory = trusted_directory
+    app.state.verified_approvals = trusted_approvals
+
+    def get_current_principal(
+        api_key: str | None = Security(api_key_header),
+    ) -> AuthPrincipal:
+        return authenticate_key(api_key, app.state.auth_tokens)
 
     @app.get("/", include_in_schema=False)
     def root() -> RedirectResponse:
@@ -81,8 +113,21 @@ def create_app(database_url: str | None = None) -> FastAPI:
         )
 
     @app.post("/claims/check", response_model=ClaimCheckResponse, tags=["claims"])
-    def check_claim(payload: ClaimCheckRequest) -> ClaimCheckResponse:
-        """Extract bill fields, run SQL + policy RAG checks, and persist decision."""
+    def check_claim(
+        payload: ClaimCheckRequest,
+        principal: AuthPrincipal = Depends(get_current_principal),
+    ) -> ClaimCheckResponse:
+        """Extract bill fields, resolve trusted HR grade & approvals, and enforce policy rules."""
+        require_roles(principal, ("employee", "reviewer", "admin"))
+        require_employee_scope(principal, payload.employee_id)
+
+        dir_record = app.state.employee_directory.get(payload.employee_id)
+        if not dir_record or not dir_record.get("active", True):
+            raise HTTPException(
+                status_code=403,
+                detail=f"Employee '{payload.employee_id}' is not active in the trusted employee directory.",
+            )
+
         claim_dict = {
             "claim_id": payload.claim_id,
             "employee_id": payload.employee_id,
@@ -101,6 +146,9 @@ def create_app(database_url: str | None = None) -> FastAPI:
             settings=app.state.settings,
             retriever=app.state.retriever,
             persist=True,
+            employee_directory=app.state.employee_directory,
+            verified_approvals=app.state.verified_approvals,
+            require_trusted_directory=True,
         )
         return ClaimCheckResponse(**result)
 
@@ -109,14 +157,21 @@ def create_app(database_url: str | None = None) -> FastAPI:
         employee_id: str,
         start_date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$"),
         end_date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$"),
+        principal: AuthPrincipal = Depends(get_current_principal),
     ) -> dict[str, Any]:
-        """Return historical claims for an employee within a date range."""
+        """Return submitted and historical claims for an authorized employee or reviewer."""
+        require_roles(principal, ("employee", "reviewer", "admin"))
+        require_employee_scope(principal, employee_id)
         rows = get_employee_claims(app.state.engine, employee_id, start_date, end_date)
         return {"employee_id": employee_id, "count": len(rows), "records": rows}
 
     @app.get("/audit/{claim_id}", tags=["audit"])
-    def get_claim_audit(claim_id: str) -> dict[str, Any]:
-        """Fetch stored decision and audit log entries for a claim."""
+    def get_claim_audit(
+        claim_id: str,
+        principal: AuthPrincipal = Depends(get_current_principal),
+    ) -> dict[str, Any]:
+        """Fetch stored decision and audit log entries (reviewer/admin only)."""
+        require_roles(principal, ("reviewer", "admin"))
         with app.state.engine.connect() as conn:
             dec = conn.execute(
                 text(

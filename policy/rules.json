@@ -23,7 +23,7 @@
     "rule_number": "R3",
     "title": "Hotel Nightly Cap and Prior Approval",
     "category": "hotel",
-    "rule_text": "Hotel stays costing more than INR 4000 per night require documented prior approval; otherwise the claim is rejected.",
+    "rule_text": "Hotel stays costing more than INR 4000 per night require server-verified prior approval (self-attested flags are rejected).",
     "max_amount": 4000.0,
     "requires_prior_approval": true
   },
@@ -79,9 +79,9 @@
   },
   {
     "rule_number": "R9",
-    "title": "Weekend Claim Manager Note",
+    "title": "Weekend Claim Manager Approval",
     "category": "general",
-    "rule_text": "Expense bills dated on Saturday or Sunday require a manager_note justifying weekend business travel; otherwise needs_more_info.",
+    "rule_text": "Expense bills dated on Saturday or Sunday require server-verified manager approval; self-attested manager_note alone routes to needs_more_info.",
     "max_amount": null,
     "requires_prior_approval": false
   },
