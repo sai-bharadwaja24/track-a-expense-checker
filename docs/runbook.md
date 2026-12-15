@@ -24,11 +24,14 @@ pip install -r requirements.txt
 ## 4. Full Docker Compose Stack (PostgreSQL + FastAPI API)
 ```powershell
 # Ensure strong POSTGRES_PASSWORD, AUTH_REVIEWER_KEY, and AUTH_ADMIN_KEY are set in .env
+$env:GIT_SHA = (git rev-parse --short HEAD)
 docker compose config
 docker compose up --build -d
 docker compose ps
+# Optional: capture live PostgreSQL EXPLAIN ANALYZE plans against Compose DB
+docker compose exec api python scripts/benchmark_queries.py
 ```
-Verify `http://localhost:8000/health` and `http://localhost:8000/docs`.
+Verify `http://localhost:8000/health`, `http://localhost:8000/version` (returns injected `commit_sha`), and `http://localhost:8000/docs`.
 
 ## 5. Final Holdout Creation & Scoring (Only After Committing Generator Changes)
 ```powershell

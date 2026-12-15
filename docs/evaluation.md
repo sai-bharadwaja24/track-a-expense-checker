@@ -3,7 +3,7 @@
 ## Evaluation Separation & Integrity
 1. **Development Evaluation (`scripts/evaluate.py`):** Runs strictly on `dev_claims.jsonl` + `dev_labels.jsonl` (`n=110`) and `handwritten_messy.jsonl` (`n=10`), writing `predictions/dev_eval_summary.json`. Executed in CI on every push with zero access to holdout labels.
 2. **Prior Split Disclosure:** The earlier 35-claim split (seed `20261214`, summarized in commits `3ae3bf7` / `9ce8004`) had its seed/generator committed and summary exposed in Git history; it is retired and not claimed as sealed.
-3. **Fresh Final Holdout & Provenance (`scripts/create_holdout.py` & `scripts/evaluate_holdout.py`):** Generated post-freeze (`n=40`) after committing generator/policy changes, with a private runtime seed stored **outside the repository** (`../.track_a_holdout/`). Non-secret provenance metadata (`generated_at_utc`, `generator_version`, `generator_code_sha256`, `generator_git_dirty`, `dataset_fingerprint_sha256`, `claim_count`, `code_commit_sha`) is written to `predictions/holdout_provenance.json` without exposing labels or seed.
+3. **Fresh Final Holdout & Provenance (`scripts/create_holdout.py` & `scripts/evaluate_holdout.py`):** Generated post-freeze (`n=40`) after committing generator/policy changes, with a private runtime seed stored **outside the repository** (`../.track_a_holdout/`). Non-secret provenance metadata (`generated_at_utc`, `generator_version`, `generator_code_sha256`, `generator_git_dirty`, `dataset_fingerprint_sha256`, `labels_fingerprint_sha256`, `claim_count`, `code_commit_sha`) is written to `predictions/holdout_provenance.json` without exposing labels or seed.
 
 ## Observed Results
 

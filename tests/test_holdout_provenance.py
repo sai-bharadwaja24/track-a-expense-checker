@@ -43,6 +43,7 @@ def test_holdout_provenance_manifest_excludes_secrets(tmp_path: Path) -> None:
 
     assert manifest["claim_count"] == 10
     assert manifest["dataset_fingerprint_sha256"] == expected_sha
+    assert manifest["labels_fingerprint_sha256"] == hashlib.sha256(labels_path.read_bytes()).hexdigest()
     assert manifest["generator_version"] == "holdout-gen-v1.1"
     assert manifest["labels_storage_policy"] == "external_only_outside_repo"
     assert len(manifest["generator_code_sha256"]) == 64

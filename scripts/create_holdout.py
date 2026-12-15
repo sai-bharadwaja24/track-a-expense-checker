@@ -203,6 +203,7 @@ def create_final_holdout(
         "generator_git_status_error": git_status_error,
         "dirty_paths_count": len(dirty) if git_status_verified else None,
         "dataset_fingerprint_sha256": hashlib.sha256(holdout_inputs_path.read_bytes()).hexdigest(),
+        "labels_fingerprint_sha256": hashlib.sha256(target_labels.read_bytes()).hexdigest(),
         "claim_count": len(claims),
         "code_commit_sha": _current_commit_sha(),
         "labels_storage_policy": "external_only_outside_repo",
