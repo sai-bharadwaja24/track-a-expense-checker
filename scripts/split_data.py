@@ -1,4 +1,4 @@
-"""Deterministic seeded split creating dev set and sealed held-out test set (>=30 claims)."""
+"""Separate development inputs and development labels cleanly (never touches holdout)."""
 
 from __future__ import annotations
 
@@ -8,35 +8,28 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = PROJECT_ROOT / "data" / "generated"
-SPLIT_SEED = 20261214
+DEV_SPLIT_SEED = 20261214
 
 
-def split_dataset(
+def split_dev_dataset(
     input_jsonl: Path | None = None,
-    test_size: int = 35,
-    seed: int = SPLIT_SEED,
-) -> tuple[Path, Path, Path]:
-    """Split generated claims into dev and sealed test files without label leakage."""
+    seed: int = DEV_SPLIT_SEED,
+) -> tuple[Path, Path]:
+    """Shuffle development claims and separate unlabelled inputs from development labels."""
     src_path = input_jsonl or (DATA_DIR / "all_claims.jsonl")
     records = [json.loads(line) for line in src_path.read_text(encoding="utf-8").splitlines() if line.strip()]
     rng = random.Random(seed)
     rng.shuffle(records)
 
-    test_records = records[:test_size]
-    dev_records = records[test_size:]
+    dev_inputs_path = DATA_DIR / "dev_claims.jsonl"
+    dev_labels_path = DATA_DIR / "dev_labels.jsonl"
 
-    dev_path = DATA_DIR / "dev_claims.jsonl"
-    test_unlabelled_path = DATA_DIR / "test_claims_sealed.jsonl"
-    test_labels_path = DATA_DIR / "test_labels_sealed.jsonl"
-
-    dev_path.write_text("\n".join(json.dumps(r) for r in dev_records) + "\n", encoding="utf-8")
-
-    # Strip expected labels from the sealed test input file
-    unlabelled_rows = []
-    label_rows = []
-    for r in test_records:
-        unlabelled = {k: v for k, v in r.items() if k not in ("expected_decision", "expected_rule", "scenario")}
-        unlabelled_rows.append(json.dumps(unlabelled))
+    input_rows: list[str] = []
+    label_rows: list[str] = []
+    for r in records:
+        input_rows.append(
+            json.dumps({k: v for k, v in r.items() if k not in ("expected_decision", "expected_rule", "scenario")})
+        )
         label_rows.append(
             json.dumps(
                 {
@@ -48,14 +41,13 @@ def split_dataset(
             )
         )
 
-    test_unlabelled_path.write_text("\n".join(unlabelled_rows) + "\n", encoding="utf-8")
-    test_labels_path.write_text("\n".join(label_rows) + "\n", encoding="utf-8")
+    dev_inputs_path.write_text("\n".join(input_rows) + "\n", encoding="utf-8")
+    dev_labels_path.write_text("\n".join(label_rows) + "\n", encoding="utf-8")
 
-    print(f"Dev split: {len(dev_records)} claims -> {dev_path}")
-    print(f"Sealed test inputs: {len(test_records)} claims -> {test_unlabelled_path}")
-    print(f"Sealed test labels: {len(label_rows)} rows -> {test_labels_path}")
-    return dev_path, test_unlabelled_path, test_labels_path
+    print(f"Development inputs: {len(input_rows)} claims -> {dev_inputs_path}")
+    print(f"Development labels: {len(label_rows)} rows -> {dev_labels_path}")
+    return dev_inputs_path, dev_labels_path
 
 
 if __name__ == "__main__":
-    split_dataset()
+    split_dev_dataset()

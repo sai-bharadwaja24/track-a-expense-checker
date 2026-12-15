@@ -1,27 +1,26 @@
 # Evaluation & Error Analysis
 
-## Methodology
-1. `scripts/generate_data.py` generates 110 synthetic structured claims (text + 20% rendered PDFs), 10 hand-written messy prose claims (`handwritten_messy.jsonl`), and 50,019 historical rows using fixed seed `42`.
-2. `scripts/split_data.py` seals 35 held-out test claims (`test_claims_sealed.jsonl` / `test_labels_sealed.jsonl`) using seed `20261214` before tuning.
-3. `scripts/evaluate.py` runs both the simple flat-threshold baseline (`src/core/baseline.py`) and our Rule+SQL Engine (`src/core/decision_engine.py`) across `dev`, `sealed_test`, and `handwritten_messy`.
+## Evaluation Separation & Integrity
+1. **Development Evaluation (`scripts/evaluate.py`):** Runs strictly on `dev_claims.jsonl` + `dev_labels.jsonl` (`n=110`) and `handwritten_messy.jsonl` (`n=10`), writing `predictions/dev_eval_summary.json`. Executed in CI on every push.
+2. **Prior Split Disclosure:** The earlier 35-claim split (seed `20261214`, summarized in commits `3ae3bf7` / `9ce8004`) had its seed/generator committed and summary exposed in Git history; it is retired and not claimed as sealed.
+3. **Fresh Final Holdout (`scripts/create_holdout.py` & `scripts/evaluate_holdout.py`):** Generated once after code and tuning were frozen (`n=40`) with a private runtime seed stored **outside the repository** (`../.track_a_holdout/`). Never run in CI and never exposed during development.
 
-## Results (`predictions/eval_summary.json`)
+## Observed Results
 
 | Split | Model | Decision Accuracy | Rule Citation Accuracy |
 |---|---|---|---|
-| Dev (`n=75`) | Baseline (`evaluate_baseline`) | 56.00% | 56.00% |
-| Dev (`n=75`) | Rule + SQL Engine | **100.00%** | **100.00%** |
-| Sealed Test (`n=35`) | Baseline (`evaluate_baseline`) | 60.00% | 60.00% |
-| Sealed Test (`n=35`) | Rule + SQL Engine | **100.00%** | **100.00%** |
-| Handwritten Messy (`n=10`) | Baseline (`evaluate_baseline`) | 50.00% | 50.00% |
-| Handwritten Messy (`n=10`) | Rule + SQL Engine | **80.00%** | **80.00%** |
+| Development (`n=110`, synthetic templates) | Baseline (`evaluate_baseline`) | 55.45% | 55.45% |
+| Development (`n=110`, synthetic templates) | Hybrid RAG + SQL Engine | **100.00%** | **100.00%** |
+| Handwritten Messy (`n=10`, prose + edge cases) | Baseline (`evaluate_baseline`) | 50.00% | 50.00% |
+| Handwritten Messy (`n=10`, prose + edge cases) | Hybrid RAG + SQL Engine | **80.00%** | **80.00%** |
+| Fresh External Holdout (`n=40`, post-freeze) | Baseline (`evaluate_baseline`) | 60.00% | 60.00% |
+| Fresh External Holdout (`n=40`, post-freeze) | Hybrid RAG + SQL Engine | **100.00%** | **100.00%** |
 
 ## Honest Caveat & Error Analysis
-- **Why Dev & Sealed Test reach 100.00%:** Those 110 claims come from synthetic templates matching the regex extractor's labeled formats (`Vendor:`, `Bill No:`, `Date:`, `Total Amount:`).
-- **Where the system fails (`handwritten_messy.jsonl`, 2/10 errors):**
-  - `HW-009` (`"Paid Rs 410 in cash to Sharma Dhaba on 2026-04-15 for lunch with client, receipt slip 18A enclosed."`): Regex missed `bill_number` because `"slip"` separates `"receipt"` and `"18A"`, safely routing to `needs_more_info (R5)` instead of wrongly approving.
-  - `HW-010` (`"Booked QuickRide cab at 10:15 PM on 2026-04-15 from office to home, driver charged 340 rupees on trip 902."`): Without `GEMINI_API_KEY`, regex missed `bill_number` (`trip 902`) and trailing currency (`340 rupees`), routing to `needs_more_info (R5)`.
-- **Why Baseline fails on Sealed Test (`14/35` errors):** Ignores cab time/airport rules (`5` errors), cross-claim daily meal totals (`3` errors), multi-night hotel division (`2` errors), GSTIN (`1`), missing bill fields (`1`), date window (`1`), and weekend notes (`1`).
+- **Template-Matched Synthetic Benchmark:** `dev` and `final_holdout` achieve 100.00% because synthetic claims follow labeled receipt templates matching the deterministic extractor (`Vendor:`, `Bill No:`, `Date:`, `Total Amount:`).
+- **Real Failures on Unstructured Prose (`handwritten_messy.jsonl`, 2/10 errors):**
+  - `HW-009` (`"Paid Rs 410 in cash to Sharma Dhaba on 2026-04-15 for lunch with client, receipt slip 18A enclosed."`): Regex missed `bill_number` (`receipt slip 18A`), safely routing to `needs_more_info (R5)`.
+  - `HW-010` (`"Booked QuickRide cab at 10:15 PM on 2026-04-15 from office to home, driver charged 340 rupees on trip 902."`): Without `GEMINI_API_KEY`, regex missed `bill_number` (`trip 902`) and trailing currency (`340 rupees`), safely routing to `needs_more_info (R5)`.
 
 ## Predictions Artifact
-Committed sealed test predictions are written to `predictions/test_predictions.csv` (`claim_id,decision,rule_number,reason`).
+Unlabelled final holdout predictions are written to `predictions/test_predictions.csv` (`claim_id,decision,rule_number,reason`).

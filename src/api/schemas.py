@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class ClaimCheckRequest(BaseModel):
@@ -20,6 +20,14 @@ class ClaimCheckRequest(BaseModel):
     prior_approval: bool = False
     manager_note: str | None = Field(default=None, max_length=500)
     bill_text: str = Field(..., min_length=1, max_length=20000)
+
+    @field_validator("claim_id", "employee_id", "trip_purpose", "bill_text")
+    @classmethod
+    def reject_blank_strings(cls, v: str) -> str:
+        """Ensure required text fields are not whitespace-only."""
+        if not v.strip():
+            raise ValueError("Field cannot be blank or whitespace-only")
+        return v
 
     @model_validator(mode="after")
     def validate_dates(self) -> "ClaimCheckRequest":
@@ -38,7 +46,7 @@ class RetrievedRuleItem(BaseModel):
 
 
 class ClaimCheckResponse(BaseModel):
-    """Decision output citing the exact policy rule and extracted fields."""
+    """Decision output citing the exact policy rule, extracted fields, and audit evidence."""
 
     claim_id: str
     decision: Literal["approve", "reject", "needs_more_info"]
@@ -46,6 +54,7 @@ class ClaimCheckResponse(BaseModel):
     reason: str
     extracted: dict[str, Any]
     retrieved_rules: list[RetrievedRuleItem]
+    evidence: dict[str, Any]
     model_version: str
 
 

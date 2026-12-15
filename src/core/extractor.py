@@ -11,7 +11,15 @@ from typing import Any
 import pymupdf
 import requests
 
-GST_REGEX = re.compile(r"\b(\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z])\b", re.IGNORECASE)
+GST_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+VALID_GST_STATE_CODES = {f"{i:02d}" for i in range(1, 39)} | {"97", "99"}
+GST_STRUCTURE_REGEX = re.compile(r"^(\d{2})([A-Z]{5}\d{4}[A-Z])([1-9A-Z])Z([0-9A-Z])$")
+GST_LINE_REGEX = re.compile(
+    r"(?:\bgstin\b|\bgst[ \t]*(?:no|number|#)\b)[ \t]*[:#-]?[ \t]*([A-Z0-9-]{3,25})",
+    re.IGNORECASE,
+)
+GST_INLINE_REGEX = re.compile(r"\b(\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z])\b", re.IGNORECASE)
+
 DATE_PATTERNS = [
     (re.compile(r"\b(\d{4}-\d{2}-\d{2})\b"), "%Y-%m-%d"),
     (re.compile(r"\b(\d{2}/\d{2}/\d{4})\b"), "%d/%m/%Y"),
@@ -23,7 +31,10 @@ BILL_NO_REGEX = re.compile(
     r"[ \t]*[:#-]?[ \t]*([A-Z0-9][A-Z0-9/-]{0,31})",
     re.IGNORECASE,
 )
-VENDOR_REGEX = re.compile(r"(?:vendor|merchant|restaurant|hotel|operator|provider)[ \t]*[:\-][ \t]*(.+)", re.IGNORECASE)
+VENDOR_REGEX = re.compile(
+    r"(?:vendor|merchant|restaurant|hotel|operator|provider)[ \t]*[:\-][ \t]*(.+)",
+    re.IGNORECASE,
+)
 
 SUBTOTAL_OR_TAX_REGEX = re.compile(
     r"\b(?:sub[\s-]?total|cgst|sgst|igst|gst\s*@|tax|discount|tip)\b",
@@ -31,15 +42,15 @@ SUBTOTAL_OR_TAX_REGEX = re.compile(
 )
 FINAL_TOTAL_LINE_REGEX = re.compile(
     r"\b(?:grand\s+total|net\s+payable|total\s+payable|total\s+amount|net\s+amount|amount\s+payable|total\s+fare|total\s+bill|total)\b"
-    r"[ \t]*[:\-]?[ \t]*(?:rs\.?|inr|₹)?[ \t]*([\d,]+(?:\.\d{1,2})?|\?{2,}|n/?a|unclear)",
+    r"[ \t]*[:\-]?[ \t]*(?:rs\.?|inr|₹)?[ \t]*(-?[\d,]+(?:\.\d{1,2})?|\?{2,}|n/?a|unclear)",
     re.IGNORECASE,
 )
 AMOUNT_FALLBACK_LINE_REGEX = re.compile(
     r"\b(?:bill\s+amount|amount)\b"
-    r"[ \t]*[:\-]?[ \t]*(?:rs\.?|inr|₹)?[ \t]*([\d,]+(?:\.\d{1,2})?|\?{2,}|n/?a|unclear)",
+    r"[ \t]*[:\-]?[ \t]*(?:rs\.?|inr|₹)?[ \t]*(-?[\d,]+(?:\.\d{1,2})?|\?{2,}|n/?a|unclear)",
     re.IGNORECASE,
 )
-CURRENCY_FALLBACK_REGEX = re.compile(r"(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)", re.IGNORECASE)
+CURRENCY_FALLBACK_REGEX = re.compile(r"(?:rs\.?|inr|₹)\s*(-?[\d,]+(?:\.\d{1,2})?)", re.IGNORECASE)
 TIME_REGEX = re.compile(r"\b(?:pickup\s*time|time|ride\s*time)\s*[:\-]?\s*(\d{1,2}):(\d{2})\s*(am|pm)?\b", re.IGNORECASE)
 NIGHTS_REGEX = re.compile(r"\b(\d+)\s*night(?:s)?\b", re.IGNORECASE)
 TRAIN_CLASS_REGEX = re.compile(r"\b(1AC|2AC|3AC|CC|EC|SL|Sleeper|Executive)\b", re.IGNORECASE)
@@ -62,6 +73,37 @@ TRAIN_KEYWORDS = re.compile(
 )
 
 
+def compute_gstin_check_digit(prefix14: str) -> str:
+    """Compute the official mod-36 GSTIN check character for a 14-character prefix."""
+    upper = prefix14.strip().upper()
+    if len(upper) != 14 or any(ch not in GST_ALPHABET for ch in upper):
+        raise ValueError(f"Invalid 14-character GSTIN prefix: {prefix14!r}")
+    total = 0
+    for idx, ch in enumerate(upper):
+        factor = 1 if idx % 2 == 0 else 2
+        quotient, remainder = divmod(GST_ALPHABET.index(ch) * factor, 36)
+        total += quotient + remainder
+    check_code = (36 - (total % 36)) % 36
+    return GST_ALPHABET[check_code]
+
+
+def validate_gstin(gstin: str | None) -> tuple[bool, str | None]:
+    """Validate Indian GSTIN 15-char structure, state code, and mod-36 checksum."""
+    if not gstin:
+        return False, "missing GSTIN"
+    candidate = gstin.strip().upper()
+    match = GST_STRUCTURE_REGEX.match(candidate)
+    if not match:
+        return False, f"invalid GSTIN structure ({candidate})"
+    state_code = match.group(1)
+    if state_code not in VALID_GST_STATE_CODES:
+        return False, f"invalid GSTIN state code ({state_code})"
+    expected_check = compute_gstin_check_digit(candidate[:14])
+    if candidate[14] != expected_check:
+        return False, f"invalid GSTIN checksum (expected {expected_check}, got {candidate[14]})"
+    return True, None
+
+
 def extract_text_from_pdf(pdf_path: str | Path) -> str:
     """Extract plain text from a PDF expense bill using PyMuPDF."""
     path = Path(pdf_path)
@@ -71,17 +113,18 @@ def extract_text_from_pdf(pdf_path: str | Path) -> str:
         return "\n".join(page.get_text("text") for page in doc).strip()
 
 
-def _parse_date(text: str) -> str | None:
-    """Extract and normalize the first valid date in ISO YYYY-MM-DD format."""
+def _parse_date(text: str) -> tuple[str | None, bool]:
+    """Extract ISO YYYY-MM-DD date and detect malformed calendar dates."""
+    saw_candidate = False
     for pattern, fmt in DATE_PATTERNS:
-        match = pattern.search(text)
-        if match:
+        for match in pattern.finditer(text):
+            saw_candidate = True
             raw = match.group(1).strip()
             try:
-                return datetime.strptime(raw, fmt).strftime("%Y-%m-%d")
+                return datetime.strptime(raw, fmt).strftime("%Y-%m-%d"), False
             except ValueError:
                 continue
-    return None
+    return None, saw_candidate
 
 
 def _parse_category(text: str) -> str:
@@ -100,22 +143,25 @@ def _parse_category(text: str) -> str:
     return "other"
 
 
-def _token_to_amount(token: str) -> tuple[float | None, bool]:
-    """Convert an extracted numeric/unclear token into (amount, has_unclear_total)."""
+def _token_to_amount(token: str) -> tuple[float | None, bool, bool]:
+    """Convert extracted token to (amount, has_unclear_total, has_invalid_amount)."""
     cleaned = token.strip().lower()
     if "?" in cleaned or cleaned in ("na", "n/a", "unclear"):
-        return None, True
+        return None, True, False
     try:
-        return float(cleaned.replace(",", "")), False
+        val = float(cleaned.replace(",", ""))
     except ValueError:
-        return None, True
+        return None, True, False
+    if val < 0:
+        return None, False, True
+    return val, False, False
 
 
-def _parse_amount(text: str) -> tuple[float | None, bool]:
-    """Parse final bill total, ignoring subtotals/taxes, and flag unclear totals."""
+def _parse_amount(text: str) -> tuple[float | None, bool, bool]:
+    """Parse final bill total, ignoring subtotals/taxes, and flag unclear or negative amounts."""
     low = text.lower()
     if any(marker in low for marker in ("total unclear", "illegible", "smudged", "amount: ???", "total: ???", "approx")):
-        return None, True
+        return None, True, False
 
     lines = text.splitlines()
     final_matches: list[str] = []
@@ -137,17 +183,20 @@ def _parse_amount(text: str) -> tuple[float | None, bool]:
     if fallback_matches:
         return _token_to_amount(fallback_matches[-1])
 
-    amounts = []
+    amounts: list[float] = []
     for m in CURRENCY_FALLBACK_REGEX.finditer(text):
         try:
-            amounts.append(float(m.group(1).replace(",", "")))
+            val = float(m.group(1).replace(",", ""))
         except ValueError:
             continue
+        if val < 0:
+            return None, False, True
+        amounts.append(val)
     if len(amounts) == 1:
-        return amounts[0], False
+        return amounts[0], False, False
     if len(amounts) > 1:
-        return None, True
-    return None, False
+        return None, True, False
+    return None, False, False
 
 
 def _parse_cab_hour(text: str) -> int | None:
@@ -199,7 +248,7 @@ def extract_bill_fields(
     gemini_api_key: str = "",
     gemini_model: str = "gemini-2.5-flash",
 ) -> dict[str, Any]:
-    """Extract normalized claim bill fields from text or PDF with missing-field tracking."""
+    """Extract normalized claim bill fields from text or PDF with strict validation tracking."""
     text_content = (bill_text or "").strip()
     if not text_content and pdf_path:
         text_content = extract_text_from_pdf(pdf_path)
@@ -214,12 +263,27 @@ def extract_bill_fields(
     bill_no_match = BILL_NO_REGEX.search(text_content)
     bill_number = bill_no_match.group(1).strip().upper() if bill_no_match else None
 
-    bill_date = _parse_date(text_content)
-    amount, has_unclear_total = _parse_amount(text_content)
+    bill_date, has_invalid_date = _parse_date(text_content)
+    amount, has_unclear_total, has_invalid_amount = _parse_amount(text_content)
     category = _parse_category(text_content)
 
-    gst_match = GST_REGEX.search(text_content)
-    gst_number = gst_match.group(1).upper() if gst_match else None
+    # Extract explicit GSTIN line or inline GSTIN candidate and validate checksum
+    gst_raw: str | None = None
+    gst_line_match = GST_LINE_REGEX.search(text_content)
+    if gst_line_match:
+        gst_raw = gst_line_match.group(1).strip().upper()
+    else:
+        gst_inline_match = GST_INLINE_REGEX.search(text_content)
+        if gst_inline_match:
+            gst_raw = gst_inline_match.group(1).strip().upper()
+
+    gst_valid = False
+    gst_error: str | None = None
+    gst_number: str | None = None
+    if gst_raw:
+        gst_valid, gst_error = validate_gstin(gst_raw)
+        if gst_valid:
+            gst_number = gst_raw
 
     cab_hour = _parse_cab_hour(text_content)
     is_airport_trip = bool(re.search(r"\bairport\b", text_content, re.IGNORECASE))
@@ -234,10 +298,22 @@ def extract_bill_fields(
     if llm_data:
         vendor = vendor or llm_data.get("vendor")
         bill_number = bill_number or llm_data.get("bill_number")
-        bill_date = bill_date or llm_data.get("bill_date")
-        if amount is None and not has_unclear_total and llm_data.get("amount") is not None:
-            amount = float(llm_data["amount"])
-        gst_number = gst_number or llm_data.get("gst_number")
+        if bill_date is None and not has_invalid_date and llm_data.get("bill_date"):
+            try:
+                bill_date = datetime.strptime(str(llm_data["bill_date"]), "%Y-%m-%d").strftime("%Y-%m-%d")
+            except ValueError:
+                has_invalid_date = True
+        if amount is None and not has_unclear_total and not has_invalid_amount and llm_data.get("amount") is not None:
+            cand_amt = float(llm_data["amount"])
+            if cand_amt < 0:
+                has_invalid_amount = True
+            else:
+                amount = cand_amt
+        if not gst_raw and llm_data.get("gst_number"):
+            gst_raw = str(llm_data["gst_number"]).strip().upper()
+            gst_valid, gst_error = validate_gstin(gst_raw)
+            if gst_valid:
+                gst_number = gst_raw
 
     missing_fields = [
         name
@@ -249,6 +325,8 @@ def extract_bill_fields(
         )
         if val is None
     ]
+    if category == "other":
+        missing_fields.append("category")
 
     return {
         "vendor": vendor,
@@ -257,11 +335,16 @@ def extract_bill_fields(
         "amount": amount,
         "category": category,
         "gst_number": gst_number,
+        "gst_raw": gst_raw,
+        "gst_valid": gst_valid,
+        "gst_error": gst_error,
         "cab_hour": cab_hour,
         "is_airport_trip": is_airport_trip,
         "hotel_nights": hotel_nights,
         "train_class": train_class,
         "has_unclear_total": has_unclear_total,
+        "has_invalid_amount": has_invalid_amount,
+        "has_invalid_date": has_invalid_date,
         "missing_fields": missing_fields,
         "extraction_source": "llm+regex" if llm_data else "regex",
     }

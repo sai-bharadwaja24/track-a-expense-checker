@@ -1,7 +1,8 @@
-"""Seeded synthetic generator for ~110 expense claims (text + PDFs) and 50,000 history rows."""
+"""Seeded synthetic generator for development claims (text + PDFs) and 50k history rows."""
 
 from __future__ import annotations
 
+import argparse
 import csv
 import json
 import random
@@ -17,6 +18,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.core.db import normalize_vendor
+from src.core.extractor import compute_gstin_check_digit
 
 SEED = 42
 DATA_DIR = PROJECT_ROOT / "data" / "generated"
@@ -30,10 +32,8 @@ VENDORS = {
 }
 GRADES = ["L1", "L2", "L3", "L4", "M1", "M2"]
 GSTS = [
-    "29ABCDE1234F1Z5",
-    "33FGHIJ5678K1Z2",
-    "27LMNOP9012Q1Z8",
-    "07QRSTU3456V1Z1",
+    p + compute_gstin_check_digit(p)
+    for p in ("29ABCDE1234F1Z", "33FGHIJ5678K1Z", "27LMNOP9012Q1Z", "07QRSTU3456V1Z")
 ]
 WEEKDAYS_2026 = [
     date(2026, 4, 6) + timedelta(days=i)
@@ -87,7 +87,7 @@ def generate_history_csv(output_csv: Path, num_rows: int = 50000, seed: int = SE
 
             row = [emp_id, c_date, vendor, normalize_vendor(vendor), bill_no, f"{amt:.2f}", cat]
             writer.writerow(row)
-            if idx < 12:
+            if idx < 15:
                 sample_records.append(
                     {
                         "employee_id": emp_id,
@@ -128,40 +128,47 @@ def _build_bill_text(
     return "\n".join(lines)
 
 
-def generate_claims(history_samples: list[dict[str, str]], total_claims: int = 110, seed: int = SEED) -> list[dict]:
+def generate_claims(
+    history_samples: list[dict[str, str]],
+    total_claims: int = 110,
+    seed: int = SEED,
+    id_prefix: str = "CLM",
+    pdf_dir: Path | None = None,
+) -> list[dict]:
     """Generate realistic messy synthetic claims spanning all policy rules R1-R10."""
     rng = random.Random(seed + 1)
     claims: list[dict] = []
-    PDF_DIR.mkdir(parents=True, exist_ok=True)
+    target_pdf_dir = pdf_dir or PDF_DIR
+    target_pdf_dir.mkdir(parents=True, exist_ok=True)
 
-    # Scenario blueprint proportions (ensures balanced coverage across all rules)
     scenarios = (
-        ["approve_meal"] * 15
-        + ["approve_cab_night"] * 10
-        + ["approve_cab_airport"] * 8
-        + ["approve_hotel"] * 8
-        + ["approve_train"] * 10
-        + ["reject_meal_single"] * 8
-        + ["reject_meal_cross_claim"] * 8
-        + ["reject_cab_daytime"] * 8
-        + ["reject_hotel_no_approval"] * 8
-        + ["reject_train_grade"] * 7
+        ["approve_meal"] * 14
+        + ["approve_cab_night"] * 9
+        + ["approve_cab_airport"] * 7
+        + ["approve_hotel"] * 7
+        + ["approve_train"] * 9
+        + ["reject_meal_single"] * 7
+        + ["reject_meal_cross_claim"] * 7
+        + ["reject_cab_daytime"] * 7
+        + ["reject_hotel_no_approval"] * 7
+        + ["reject_train_grade"] * 6
         + ["reject_duplicate_history"] * 6
         + ["reject_out_of_window"] * 5
-        + ["needs_info_missing_field"] * 5
-        + ["needs_info_unclear_total"] * 5
-        + ["needs_info_missing_gst"] * 5
-        + ["needs_info_weekend_no_note"] * 5
+        + ["needs_info_missing_field"] * 4
+        + ["needs_info_unclear_total"] * 4
+        + ["needs_info_missing_gst"] * 4
+        + ["needs_info_invalid_gst"] * 3
+        + ["needs_info_missing_train_class"] * 3
+        + ["needs_info_weekend_no_note"] * 4
     )
     rng.shuffle(scenarios)
     scenarios = scenarios[:total_claims]
 
-    # Track paired daily meal claims so cross-claim SQL tests trigger predictably
     cross_claim_counter = 0
 
     for i, scenario in enumerate(scenarios, start=1):
-        claim_id = f"CLM-{i:04d}"
-        emp_id = f"EMP-{rng.randint(601, 799):04d}"
+        claim_id = f"{id_prefix}-{i:04d}"
+        emp_id = f"EMP-{id_prefix}-{i:04d}"
         grade = rng.choice(GRADES)
         trip_day = rng.choice(WEEKDAYS_2026)
         travel_start = (trip_day - timedelta(days=1)).isoformat()
@@ -169,14 +176,14 @@ def generate_claims(history_samples: list[dict[str, str]], total_claims: int = 1
         bill_date = trip_day.isoformat()
         prior_approval = False
         manager_note = None
-        gst = rng.choice(GSTS)
-        bill_no = f"INV-{20000 + i}"
+        gst: str | None = rng.choice(GSTS)
+        bill_no: str | None = f"INV-{id_prefix}-{20000 + i}"
         extra: list[str] = []
 
         if scenario == "approve_meal":
             cat = "meal"
             vendor = rng.choice(VENDORS["meal"])
-            amt = round(rng.uniform(220, 480), 2)
+            amt: float | None = round(rng.uniform(220, 480), 2)
             expected = ("approve", "R10")
         elif scenario == "approve_cab_night":
             cat = "cab"
@@ -211,7 +218,6 @@ def generate_claims(history_samples: list[dict[str, str]], total_claims: int = 1
             amt = round(rng.uniform(860, 1450), 2)
             expected = ("reject", "R1")
         elif scenario == "reject_meal_cross_claim":
-            # Two meals for the SAME employee & date; together they cross 800, though second alone <= 800
             cross_claim_counter += 1
             cat = "meal"
             vendor = rng.choice(VENDORS["meal"])
@@ -220,9 +226,7 @@ def generate_claims(history_samples: list[dict[str, str]], total_claims: int = 1
             travel_start = (fixed_day - timedelta(days=1)).isoformat()
             travel_end = (fixed_day + timedelta(days=1)).isoformat()
             bill_date = fixed_day.isoformat()
-            # Pre-seed an earlier compliant INR 450 meal into claims_history or pair via sequential evaluation
             amt = 460.00
-            # Note: we create a prior paired claim right before or append into history; let's attach helper flag
             extra = ["Meal Type: Dinner"]
             expected = ("reject", "R1")
         elif scenario == "reject_cab_daytime":
@@ -281,6 +285,18 @@ def generate_claims(history_samples: list[dict[str, str]], total_claims: int = 1
             amt = 650.00
             gst = None
             expected = ("needs_more_info", "R6")
+        elif scenario == "needs_info_invalid_gst":
+            cat = "meal"
+            vendor = rng.choice(VENDORS["meal"])
+            amt = 640.00
+            gst = "29ABCDE1234F1Z0"  # Deliberately invalid check digit
+            expected = ("needs_more_info", "R6")
+        elif scenario == "needs_info_missing_train_class":
+            cat = "train"
+            vendor = rng.choice(VENDORS["train"])
+            amt = 1150.00
+            gst = None
+            expected = ("needs_more_info", "R4")
         elif scenario == "needs_info_weekend_no_note":
             cat = "meal"
             vendor = rng.choice(VENDORS["meal"])
@@ -297,12 +313,14 @@ def generate_claims(history_samples: list[dict[str, str]], total_claims: int = 1
         amount_str = "???" if amt is None else f"INR {amt:.2f}"
         bill_text = _build_bill_text(vendor, bill_no, bill_date, amount_str, cat, gst, extra)
 
-        # Render ~20% of claims as PDFs to validate PDF extraction end-to-end
         pdf_rel = None
         if i % 5 == 0:
-            pdf_file = PDF_DIR / f"{claim_id}.pdf"
+            pdf_file = target_pdf_dir / f"{claim_id}.pdf"
             _write_pdf_bill(pdf_file, bill_text.splitlines())
-            pdf_rel = pdf_file.relative_to(PROJECT_ROOT).as_posix()
+            try:
+                pdf_rel = pdf_file.relative_to(PROJECT_ROOT).as_posix()
+            except ValueError:
+                pdf_rel = pdf_file.as_posix()
 
         claims.append(
             {
@@ -337,8 +355,8 @@ def generate_handwritten_messy_bills() -> list[dict]:
             "prior_approval": False,
             "manager_note": None,
             "bill_text": (
-                "Spice Garden\nBill No: 42\nDate: 15/04/2026\n"
-                "Category: meal\nGSTIN: 29ABCDE1234F1Z5\n"
+                f"Spice Garden\nBill No: 42\nDate: 15/04/2026\n"
+                f"Category: meal\nGSTIN: {GSTS[0]}\n"
                 "Subtotal: 700.00\nCGST: 122.50\nSGST: 122.50\nTotal Amount: 945.00"
             ),
             "pdf_path": None,
@@ -374,8 +392,8 @@ def generate_handwritten_messy_bills() -> list[dict]:
             "prior_approval": False,
             "manager_note": None,
             "bill_text": (
-                "Uber India\nInvoice # UBR-99\n15 Apr 2026\n"
-                "Airport Drop T2\nGSTIN: 27LMNOP9012Q1Z8\nTotal Fare: Rs. 680.00"
+                f"Uber India\nInvoice # UBR-99\n15 Apr 2026\n"
+                f"Airport Drop T2\nGSTIN: {GSTS[2]}\nTotal Fare: Rs. 680.00"
             ),
             "pdf_path": None,
             "scenario": "hw_airport_cab_prose_date",
@@ -392,8 +410,8 @@ def generate_handwritten_messy_bills() -> list[dict]:
             "prior_approval": False,
             "manager_note": None,
             "bill_text": (
-                "Hotel Grand Residency\nBill No: GR-12\nDate: 2026-04-15\n"
-                "Stay: 2 nights\nGSTIN: 29ABCDE1234F1Z5\n"
+                f"Hotel Grand Residency\nBill No: GR-12\nDate: 2026-04-15\n"
+                f"Stay: 2 nights\nGSTIN: {GSTS[0]}\n"
                 "Room Subtotal: 6200\nGrand Total: INR 7000.00"
             ),
             "pdf_path": None,
@@ -513,12 +531,16 @@ def generate_handwritten_messy_bills() -> list[dict]:
 
 
 def main() -> None:
-    """Generate 50,000 history rows, synthetic claims, and handwritten messy slice."""
+    """Generate 50,000 history rows, dev claims, and handwritten messy slice into data/generated/."""
+    parser = argparse.ArgumentParser(description="Generate Track A development data and 50k history.")
+    parser.add_argument("--seed", type=int, default=SEED)
+    parser.add_argument("--claims-count", type=int, default=110)
+    args = parser.parse_args()
+
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     history_csv = DATA_DIR / "claims_history_50k.csv"
-    samples = generate_history_csv(history_csv, num_rows=50000, seed=SEED)
+    samples = generate_history_csv(history_csv, num_rows=50000, seed=args.seed)
 
-    # Inject deterministic baseline meal rows for EMP-CROSS-xx so cross-claim cap triggers reliably
     with history_csv.open("a", newline="", encoding="utf-8") as fh:
         writer = csv.writer(fh)
         for idx in range(1, 20):
@@ -526,7 +548,7 @@ def main() -> None:
             c_date = WEEKDAYS_2026[idx % len(WEEKDAYS_2026)].isoformat()
             writer.writerow([emp_id, c_date, "Cafe Aroma", "cafe aroma", f"PREMEAL-{idx:03d}", "450.00", "meal"])
 
-    claims = generate_claims(samples, total_claims=110, seed=SEED)
+    claims = generate_claims(samples, total_claims=args.claims_count, seed=args.seed)
     all_claims_path = DATA_DIR / "all_claims.jsonl"
     with all_claims_path.open("w", encoding="utf-8") as fh:
         for row in claims:
@@ -538,7 +560,7 @@ def main() -> None:
         for row in handwritten:
             fh.write(json.dumps(row) + "\n")
 
-    print(f"Generated {len(claims)} claims -> {all_claims_path}")
+    print(f"Generated {len(claims)} development claims -> {all_claims_path}")
     print(f"Generated {len(handwritten)} handwritten messy claims -> {hw_path}")
     print(f"Generated 50k+ history rows -> {history_csv}")
 

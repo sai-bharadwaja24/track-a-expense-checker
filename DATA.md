@@ -1,20 +1,17 @@
 # Data Documentation
 
 ## Source & Generation Method
-- **100% Synthetic Data:** Generated deterministically by `scripts/generate_data.py` (fixed seed `42`) using Python + `reportlab` for PDF receipts. No real people, companies, GSTINs, or bills are used.
+- **100% Synthetic Data:** Generated deterministically for development by `scripts/generate_data.py` (default dev seed `42`) using Python + `reportlab` for PDF receipts and mod-36 checksum-valid synthetic GSTINs (`compute_gstin_check_digit`). No real people, companies, GSTINs, or bills are used.
 
-## Size & Fields
-- **Structured Claims (`all_claims.jsonl`):** 110 synthetic expense claims (~80% messy text bills, ~20% rendered PDF bills) containing `claim_id`, `employee_id`, `employee_grade`, `trip_purpose`, `travel_start`, `travel_end`, `prior_approval`, `manager_note`, `bill_text`/`pdf_path`, and expected `(decision, rule)`.
-- **Handwritten Messy Slice (`handwritten_messy.jsonl`):** 10 hand-crafted realistic bills including subtotals above totals, short bill numbers, word-boundary edge cases, and unstructured prose receipts to measure parser gaps honestly.
-- **Claims History (`claims_history_50k.csv`):** 50,019 historical records (`employee_id`, `claim_date`, `vendor`, `vendor_norm`, `bill_number`, `amount`, `category`) used for cross-claim daily meal totals, duplicate detection, and index query-plan benchmarks.
-- **Policy (`policy/reimbursement_policy.md`, `policy/rules.json`):** 10 numbered corporate reimbursement rules (`R1`–`R10`) with runtime limits and grade allowances.
+## Development & Stress-Test Datasets
+- **Development Claims (`dev_claims.jsonl` + `dev_labels.jsonl`, `n=110`):** Created by `scripts/split_data.py` (dev seed `20261214`). Contains unlabelled claim inputs separated from development labels across Rules `R1`–`R10` (including missing train classes and invalid-checksum GSTINs).
+- **Handwritten Messy Slice (`handwritten_messy.jsonl`, `n=10`):** Hand-crafted prose and edge-case receipts (subtotals above totals, short bill numbers, word-boundary edge cases, and unstructured prose).
+- **Claims History (`claims_history_50k.csv`, `n=50,019`):** Historical records (`employee_id`, `claim_date`, `vendor`, `vendor_norm`, `bill_number`, `amount`, `category`) used for cross-claim daily meal totals, duplicate detection, and index query-plan benchmarks.
+- **Policy (`policy/reimbursement_policy.md`, `policy/rules.json`):** 10 numbered corporate reimbursement rules (`R1`–`R10`).
 
-## Sealed Test Split
-- Created by `scripts/split_data.py` with fixed seed `20261214` before any tuning:
-  - `data/generated/dev_claims.jsonl`: **75** labelled development claims.
-  - `data/generated/test_claims_sealed.jsonl`: **35** unlabelled test inputs.
-  - `data/generated/test_labels_sealed.jsonl`: **35** held-out ground-truth labels (never used during tuning).
-
-## Known Gaps & Assumptions
-- Structured synthetic claims (`all_claims.jsonl`) use consistent field labels matching the regex parser, whereas `handwritten_messy.jsonl` exposes prose failures when `GEMINI_API_KEY` is unset.
-- Assumes INR currency and digital PDF text layers (scanned image receipts require OCR).
+## Evaluation Integrity & Historical Disclosure
+- **Prior Split Disclosure:** An earlier 35-claim test split generated with `SPLIT_SEED = 20261214` (and summarized in earlier commits `3ae3bf7` and `9ce8004` via `predictions/eval_summary.json`) is **no longer treated as a sealed test set**, because its generating seed/script were committed in Git and its aggregate summary was exposed in the repository and CI runs.
+- **Current Separation:**
+  - `scripts/split_data.py` and `scripts/evaluate.py` operate **exclusively** on development splits (`dev_claims.jsonl`, `dev_labels.jsonl`, `handwritten_messy.jsonl`) and write `predictions/dev_eval_summary.json`.
+  - GitHub Actions (`.github/workflows/ci.yml`) runs only development evaluation and `pytest`, and never generates or accesses holdout labels.
+  - **Fresh Final Holdout (`scripts/create_holdout.py` & `scripts/evaluate_holdout.py`):** Created only after development and tuning were frozen (`n=40`, `HOLD-0001`..`HOLD-0040`), using a runtime cryptographic seed (`secrets.randbelow`). Holdout ground-truth labels and metadata are stored **strictly outside the public repository** (`../.track_a_holdout/final_holdout_labels.jsonl`), while only unlabelled predictions (`predictions/test_predictions.csv`) are produced inside `predictions/`.

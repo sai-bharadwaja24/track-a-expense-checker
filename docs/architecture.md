@@ -1,14 +1,23 @@
 # Architecture
 
-## System Overview
-The Expense Claim Checker is a **rule-driven decision engine with SQL enforcement and TF-IDF policy retrieval** (plus optional Gemini LLM extraction fallback). Incoming claims flow through four layers:
+## System Pipeline
+Every claim passes through six explicit stages implemented across `src/core/`:
 
-1. **Extraction (`src/core/extractor.py`):** Parses `vendor`, `bill_number`, `bill_date`, `amount`, `category`, `gst_number`, `cab_hour`, `is_airport_trip`, `hotel_nights`, and `train_class` using PyMuPDF + word-boundary regexes (avoiding subtotal-as-total and substring false positives), with optional Gemini JSON enrichment when `GEMINI_API_KEY` is configured.
-2. **Policy Rule Configuration & Retrieval (`policy/rules.json`, `src/core/policy_rag.py`):**
-   - `policy/rules.json` stores numbered rules, numeric caps (`R1` meal cap, `R3` hotel cap, `R6` GST threshold), cab hour windows (`R2`), and train grade allowances (`R4`) that **directly drive** runtime decisions.
-   - `PolicyRetriever` indexes rules with TF-IDF (1–2 n-grams) and retrieves the top-k rules via cosine similarity for explanation/citation alongside each decision.
-3. **Database & Cross-Claim Verification (`src/core/db.py`):**
-   - Duplicate bill detection across finalized active `bills` (`decision != 'needs_more_info'`) and the 50,000-row `claims_history` table, reinforced by partial `UNIQUE` index `uq_bills_duplicate ... WHERE claim_status != 'needs_more_info'`.
+```
+Bill PDF / Text
+  -> Structured Expense Extraction (src/core/extractor.py)
+  -> Policy Retrieval via TF-IDF (src/core/policy_rag.py)
+  -> LLM-Assisted Reasoning with Retrieved Policy Evidence + Strict Pydantic Validation (src/core/reasoning.py)
+  -> Deterministic SQL & Policy Enforcement Driven by policy/rules.json (src/core/decision_engine.py, src/core/db.py)
+  -> Final Decision + Structured Evidence + Atomic Audit Log
+```
+
+1. **Structured Extraction (`src/core/extractor.py`):** Extracts `vendor`, `bill_number`, `bill_date`, `amount`, `category`, `gst_number` (with mod-36 GSTIN checksum validation), `cab_hour`, `is_airport_trip`, `hotel_nights`, and `train_class`, while flagging negative amounts, invalid dates, unknown categories, and missing fields.
+2. **Policy Retrieval (`src/core/policy_rag.py`):** Indexes numbered rules from `policy/rules.json` using TF-IDF (1–2 n-grams) and surfaces relevant category and general rules via `retrieve_for_claim`.
+3. **LLM-Assisted Reasoning (`src/core/reasoning.py`):** `build_reasoning_prompt` embeds the retrieved policy evidence into the reasoning prompt and requires exact rule citations (`R1`–`R10`). Output is strictly validated against `LLMReasoningOutput` (Pydantic v2); invalid or ungrounded outputs trigger a safe grounded fallback.
+4. **Deterministic SQL & Policy Enforcement (`src/core/decision_engine.py`, `src/core/db.py`):**
+   - Authoritative final checks driven by `policy/rules.json` thresholds (`R1`–`R10`), including missing train class (`R4` → `needs_more_info`), invalid/missing GSTIN (`R6` → `needs_more_info`), and incomplete/invalid fields (`R5` → `needs_more_info`).
+   - Duplicate bill detection across finalized active `bills` (`decision != 'needs_more_info'`) and `claims_history`, reinforced by partial unique index `uq_bills_duplicate ... WHERE claim_status != 'needs_more_info'`.
    - Daily meal cap aggregation in SQL via `SUM(amount) OVER (PARTITION BY employee_id, claim_date)` summing only `approve`d active meal bills plus historical meals.
-   - Atomic ACID persistence (`save_claim_and_decision`) updating/inserting `claims`, `bills`, `decisions`, and `audit_log` in one transaction.
-4. **Serving API (`src/api/main.py`):** FastAPI service exposing `/health`, `/version`, `/claims/check`, `/employees/{employee_id}/history`, `/audit/{claim_id}`, and OpenAPI docs at `/docs`.
+   - Atomic ACID persistence (`save_claim_and_decision`) storing full `evidence` in `audit_log.details`.
+5. **Serving API (`src/api/main.py`):** FastAPI service exposing `/health`, `/version`, `/claims/check`, `/employees/{employee_id}/history`, `/audit/{claim_id}`, and OpenAPI docs at `/docs`.

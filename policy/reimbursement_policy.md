@@ -12,9 +12,9 @@ This policy governs expense reimbursements submitted by employees across grades 
   - Grades `L1`, `L2`: Sleeper (`SL`), AC 3 Tier (`3AC`), Chair Car (`CC`).
   - Grades `L3`, `L4`: Up to AC 2 Tier (`2AC`), Executive Chair (`EC`).
   - Grades `M1`, `M2`: Up to AC 1 Tier (`1AC`), Executive (`EXECUTIVE`).
-  Claims for a higher train class than the employee's grade entitlement are rejected.
-- **Rule R5 — Bill Completeness & Legibility:** Every claim must include a readable vendor name, bill/invoice number, bill date, and unambiguous total amount. Bills with missing mandatory fields or smudged/unclear totals are routed to `needs_more_info`.
-- **Rule R6 — Mandatory GSTIN Above INR 500:** Non-train bills exceeding **INR 500** must display a valid 15-character GSTIN. Missing GSTIN on non-train bills above INR 500 routes the claim to `needs_more_info`.
+  Claims for a higher train class than the employee's grade entitlement are rejected; train tickets missing the travel class are routed to `needs_more_info`.
+- **Rule R5 — Bill Completeness & Legibility:** Every claim must include a readable vendor name, bill/invoice number, bill date, category, and unambiguous non-negative total amount. Bills with missing mandatory fields, unknown category, invalid dates/amounts, or smudged/unclear totals are routed to `needs_more_info`.
+- **Rule R6 — Mandatory Valid GSTIN Above INR 500:** Non-train bills exceeding **INR 500** must display a valid 15-character GSTIN (passing structural state-code and mod-36 checksum validation). Missing or invalid GSTIN routes the claim to `needs_more_info`.
 - **Rule R7 — Duplicate Bill Prohibition:** Each vendor bill `(vendor, bill_number, bill_date, amount)` may be reimbursed only once. Re-submissions matching active bills or historical claims are rejected immediately.
 - **Rule R8 — Travel Window Alignment:** The bill date must fall within the approved `[travel_start, travel_end]` dates on the claim form. Out-of-window bills are rejected.
 - **Rule R9 — Weekend Claim Justification:** Expense bills dated on Saturday or Sunday require a non-empty `manager_note` explaining weekend business need; missing justification routes to `needs_more_info`.

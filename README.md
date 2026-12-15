@@ -2,12 +2,13 @@
 
 ValueHealth AI · AI/ML Intern Hiring Hackathon · Amrita Campus
 
-An automated finance claim reviewer built as a **rule-driven decision engine with SQL enforcement and TF-IDF policy retrieval** (plus optional Gemini LLM extraction). It parses messy expense bills (text and PDFs), enforces cross-claim daily meal caps and duplicate-bill constraints in SQL using limits loaded from `policy/rules.json`, retrieves matching policy citations via TF-IDF, and serves decisions through a tested FastAPI service.
+An automated finance claim reviewer implementing:
+`Bill PDF/Text → Structured Extraction → Policy Retrieval → Pydantic-Validated LLM Reasoning → Deterministic SQL & Policy Enforcement → Final Decision & Audit Log`.
 
 ## Team Ownership (Commit History)
-- **Sai Bharadwaja (`@sai-bharadwaja24`):** PostgreSQL schema & constraints (`db/schema.sql`), justified indexes (`db/indexes.sql`), SQL window-function cross-claim & duplicate queries (`db/queries.sql`), declarative partitioning design (`db/partitioning_design.sql`), `docker-compose.yml`, and core extraction/rule/SQL/retrieval engine (`src/core/`).
-- **Dhruba (`@Dhruba-git`):** 2-page numbered reimbursement policy (`policy/`), seeded synthetic claim + PDF + handwritten messy + 50,000-row history generator (`scripts/generate_data.py`), sealed test-split script (`scripts/split_data.py`), DB loader (`scripts/load_db.py`), query-plan benchmark (`scripts/benchmark_queries.py`), and evaluation suite (`scripts/evaluate.py`).
-- **Abhinav (`@abhinav-juturu`):** Production FastAPI service & Pydantic validation (`src/api/`), automated unit & API smoke tests (`tests/`), pinned `requirements.txt`, `Dockerfile`, CI workflow (`.github/workflows/ci.yml`), one-command runner (`run.ps1`), and `docs/`.
+- **Sai Bharadwaja (`@sai-bharadwaja24`):** PostgreSQL schema & constraints (`db/schema.sql`), justified indexes (`db/indexes.sql`), SQL window-function cross-claim & duplicate queries (`db/queries.sql`), declarative partitioning design (`db/partitioning_design.sql`), `docker-compose.yml`, and core extraction/RAG/reasoning/SQL engine (`src/core/`).
+- **Dhruba (`@Dhruba-git`):** 2-page numbered reimbursement policy (`policy/`), synthetic claim/PDF/history generator (`scripts/generate_data.py`), dev split (`scripts/split_data.py`), DB loader (`scripts/load_db.py`), query-plan benchmark (`scripts/benchmark_queries.py`), and evaluation suite (`scripts/evaluate.py`).
+- **Abhinav (`@abhinav-juturu`):** Production FastAPI service & Pydantic validation (`src/api/`), automated unit, concurrency, & API smoke tests (`tests/`), pinned `requirements.txt`, `Dockerfile`, CI workflow (`.github/workflows/ci.yml`), one-command runner (`run.ps1`), and `docs/`.
 
 ## Quickstart (One Command)
 ```powershell
@@ -18,11 +19,13 @@ pip install -r requirements.txt
 To run with Dockerized PostgreSQL, set `DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/expense_checker` in `.env` and run `.\run.ps1 -WithDocker`.
 
 ## Results Summary
-| Split | Baseline Accuracy | Rule + SQL Engine Accuracy | Rule Citation Accuracy |
+| Split | Baseline Accuracy | Hybrid RAG + SQL Engine | Rule Citation Accuracy |
 |---|---|---|---|
-| Dev (`n=75`, synthetic templates) | 56.00% | **100.00%** | **100.00%** |
-| Sealed Test (`n=35`, synthetic templates) | 60.00% | **100.00%** | **100.00%** |
+| Dev (`n=110`, synthetic templates) | 55.45% | **100.00%** | **100.00%** |
 | Handwritten Messy (`n=10`, prose + edge cases) | 50.00% | **80.00%** | **80.00%** |
+| Fresh External Holdout (`n=40`, post-freeze) | 60.00% | **100.00%** | **100.00%** |
+
+> **Evaluation Integrity Note:** The earlier 35-claim split (seed `20261214`, retired) had its seed and aggregate summary exposed in Git history and CI. Development evaluation (`scripts/evaluate.py`) now runs strictly on `dev_claims.jsonl` + `dev_labels.jsonl`, CI never accesses holdout labels, and a fresh post-freeze holdout (`scripts/create_holdout.py` + `scripts/evaluate_holdout.py`) stores its labels and seed strictly outside the repository.
 
 ## Schema & Index Rationale (with Query Plans)
 - **Why Relational SQL (PostgreSQL / SQLite):** Strict `CHECK` constraints, partial unique index `uq_bills_duplicate (vendor_norm, bill_number, bill_date, amount) WHERE claim_status != 'needs_more_info'` (blocking finalized duplicates while allowing corrections of `needs_more_info` claims), and SQL window aggregation (`SUM(amount) OVER (PARTITION BY employee_id, claim_date)`) over `approve`d meal bills only.
@@ -33,7 +36,7 @@ To run with Dockerized PostgreSQL, set `DATABASE_URL=postgresql+psycopg://postgr
 
 ## Key Limitations
 - **Security & Trust Boundary:** No API authentication/authorization is enforced, and `prior_approval` / `manager_note` are trusted from the request payload without external HR verification.
-- **Benchmark Caveat:** 100% dev/test accuracy reflects synthetic templates matching the regex extractor; unstructured prose bills drop to 80% without an LLM (`HW-009`, `HW-010`), and scanned image PDFs require OCR. See [docs/limitations.md](docs/limitations.md).
+- **Benchmark Caveat:** 100% dev/holdout accuracy reflects synthetic templates matching the regex extractor; unstructured prose bills drop to 80% without an LLM (`HW-009`, `HW-010`), and scanned image PDFs require OCR. See [docs/limitations.md](docs/limitations.md).
 
 ## Documentation
 - [Architecture](docs/architecture.md)

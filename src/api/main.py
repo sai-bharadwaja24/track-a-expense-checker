@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from contextlib import asynccontextmanager
+from typing import Any, AsyncIterator
 
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import RedirectResponse
 from sqlalchemy import text
 
 from src.api.schemas import (
@@ -29,20 +31,34 @@ logger = logging.getLogger(__name__)
 def create_app(database_url: str | None = None) -> FastAPI:
     """Create and configure a FastAPI instance wired to PostgreSQL or SQLite."""
     settings = load_settings(database_url)
-    engine = build_engine(settings.database_url)
-    init_schema(engine)
     rules = load_policy_rules()
-    upsert_policy_rules(engine, rules)
-    retriever = PolicyRetriever(rules)
+
+    @asynccontextmanager
+    async def lifespan(fastapi_app: FastAPI) -> AsyncIterator[None]:
+        engine = build_engine(settings.database_url)
+        init_schema(engine)
+        upsert_policy_rules(engine, rules)
+        fastapi_app.state.engine = engine
+        fastapi_app.state.retriever = PolicyRetriever(rules)
+        try:
+            yield
+        finally:
+            engine.dispose()
 
     app = FastAPI(
         title="Track A — Expense Claim Checker API",
         version=settings.model_version,
         description="Automated expense bill extraction, SQL cross-claim enforcement, and RAG policy checking.",
+        lifespan=lifespan,
     )
     app.state.settings = settings
-    app.state.engine = engine
-    app.state.retriever = retriever
+    app.state.engine = None
+    app.state.retriever = None
+
+    @app.get("/", include_in_schema=False)
+    def root() -> RedirectResponse:
+        """Redirect root requests to interactive OpenAPI docs."""
+        return RedirectResponse(url="/docs")
 
     @app.get("/health", response_model=HealthResponse, tags=["ops"])
     def health() -> HealthResponse:

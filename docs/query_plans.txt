@@ -3,23 +3,23 @@ Database Dialect: sqlite
 
 --- BEFORE INDEXES ---
 
-Query 1_employee_date_range (6.45 ms):
+Query 1_employee_date_range (38.94 ms):
   3 | 0 | 216 | SCAN claims_history
   20 | 0 | 0 | USE TEMP B-TREE FOR ORDER BY
 
-Query 2_duplicate_bill_lookup (6.37 ms):
+Query 2_duplicate_bill_lookup (5.44 ms):
   2 | 0 | 216 | SCAN claims_history
 
-Query 3_policy_rule_lookup (0.62 ms):
+Query 3_policy_rule_lookup (0.23 ms):
   2 | 0 | 216 | SCAN policy_rules
 
 --- AFTER INDEXES ---
 
-Query 1_employee_date_range (1.16 ms):
+Query 1_employee_date_range (0.80 ms):
   4 | 0 | 49 | SEARCH claims_history USING INDEX idx_history_emp_date (employee_id=? AND claim_date>? AND claim_date<?)
 
-Query 2_duplicate_bill_lookup (0.41 ms):
+Query 2_duplicate_bill_lookup (0.17 ms):
   3 | 0 | 59 | SEARCH claims_history USING INDEX idx_history_dup_lookup (vendor_norm=? AND bill_number=? AND claim_date=? AND amount=?)
 
-Query 3_policy_rule_lookup (0.30 ms):
+Query 3_policy_rule_lookup (0.11 ms):
   3 | 0 | 62 | SEARCH policy_rules USING INDEX idx_policy_rules_category (category=?)

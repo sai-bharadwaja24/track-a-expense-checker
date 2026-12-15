@@ -1,0 +1,476 @@
+{
+  "dev": {
+    "baseline": {
+      "total": 110,
+      "decision_accuracy": 0.5545,
+      "rule_citation_accuracy": 0.5455,
+      "confusion": {
+        "reject": {
+          "reject": 15,
+          "approve": 29
+        },
+        "needs_more_info": {
+          "needs_more_info": 4,
+          "approve": 18
+        },
+        "approve": {
+          "approve": 42,
+          "reject": 2
+        }
+      },
+      "errors": [
+        {
+          "claim_id": "CLM-0076",
+          "scenario": "reject_cab_daytime",
+          "expected": "reject (R2)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0069",
+          "scenario": "reject_out_of_window",
+          "expected": "reject (R8)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0102",
+          "scenario": "reject_meal_cross_claim",
+          "expected": "reject (R1)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0032",
+          "scenario": "reject_cab_daytime",
+          "expected": "reject (R2)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0002",
+          "scenario": "reject_duplicate_history",
+          "expected": "reject (R7)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0025",
+          "scenario": "reject_out_of_window",
+          "expected": "reject (R8)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0029",
+          "scenario": "needs_info_missing_field",
+          "expected": "needs_more_info (R5)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0105",
+          "scenario": "needs_info_weekend_no_note",
+          "expected": "needs_more_info (R9)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0020",
+          "scenario": "reject_duplicate_history",
+          "expected": "reject (R7)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0097",
+          "scenario": "reject_cab_daytime",
+          "expected": "reject (R2)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0030",
+          "scenario": "needs_info_invalid_gst",
+          "expected": "needs_more_info (R6)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0019",
+          "scenario": "needs_info_weekend_no_note",
+          "expected": "needs_more_info (R9)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0077",
+          "scenario": "needs_info_missing_gst",
+          "expected": "needs_more_info (R6)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0056",
+          "scenario": "reject_train_grade",
+          "expected": "reject (R4)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0063",
+          "scenario": "reject_meal_cross_claim",
+          "expected": "reject (R1)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0061",
+          "scenario": "approve_hotel",
+          "expected": "approve (R10)",
+          "predicted": "reject (R3)",
+          "reason": "Baseline: hotel bill exceeds INR 4000."
+        },
+        {
+          "claim_id": "CLM-0050",
+          "scenario": "needs_info_missing_train_class",
+          "expected": "needs_more_info (R4)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0054",
+          "scenario": "reject_meal_cross_claim",
+          "expected": "reject (R1)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0062",
+          "scenario": "needs_info_weekend_no_note",
+          "expected": "needs_more_info (R9)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0072",
+          "scenario": "reject_duplicate_history",
+          "expected": "reject (R7)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0048",
+          "scenario": "reject_meal_cross_claim",
+          "expected": "reject (R1)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0017",
+          "scenario": "approve_hotel",
+          "expected": "approve (R10)",
+          "predicted": "reject (R3)",
+          "reason": "Baseline: hotel bill exceeds INR 4000."
+        },
+        {
+          "claim_id": "CLM-0080",
+          "scenario": "needs_info_missing_gst",
+          "expected": "needs_more_info (R6)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0051",
+          "scenario": "needs_info_invalid_gst",
+          "expected": "needs_more_info (R6)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0046",
+          "scenario": "reject_duplicate_history",
+          "expected": "reject (R7)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0033",
+          "scenario": "reject_cab_daytime",
+          "expected": "reject (R2)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0013",
+          "scenario": "needs_info_missing_field",
+          "expected": "needs_more_info (R5)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0108",
+          "scenario": "reject_meal_cross_claim",
+          "expected": "reject (R1)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0027",
+          "scenario": "reject_train_grade",
+          "expected": "reject (R4)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0101",
+          "scenario": "reject_train_grade",
+          "expected": "reject (R4)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0007",
+          "scenario": "needs_info_weekend_no_note",
+          "expected": "needs_more_info (R9)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0083",
+          "scenario": "needs_info_missing_gst",
+          "expected": "needs_more_info (R6)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0058",
+          "scenario": "reject_meal_cross_claim",
+          "expected": "reject (R1)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0094",
+          "scenario": "needs_info_missing_train_class",
+          "expected": "needs_more_info (R4)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0026",
+          "scenario": "reject_cab_daytime",
+          "expected": "reject (R2)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0099",
+          "scenario": "reject_train_grade",
+          "expected": "reject (R4)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0096",
+          "scenario": "reject_meal_cross_claim",
+          "expected": "reject (R1)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0104",
+          "scenario": "needs_info_missing_gst",
+          "expected": "needs_more_info (R6)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0024",
+          "scenario": "reject_out_of_window",
+          "expected": "reject (R8)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0106",
+          "scenario": "reject_duplicate_history",
+          "expected": "reject (R7)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0074",
+          "scenario": "needs_info_missing_field",
+          "expected": "needs_more_info (R5)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0093",
+          "scenario": "reject_train_grade",
+          "expected": "reject (R4)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0015",
+          "scenario": "reject_out_of_window",
+          "expected": "reject (R8)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0016",
+          "scenario": "needs_info_missing_train_class",
+          "expected": "needs_more_info (R4)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0100",
+          "scenario": "reject_cab_daytime",
+          "expected": "reject (R2)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0008",
+          "scenario": "needs_info_invalid_gst",
+          "expected": "needs_more_info (R6)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0010",
+          "scenario": "reject_train_grade",
+          "expected": "reject (R4)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0044",
+          "scenario": "reject_cab_daytime",
+          "expected": "reject (R2)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "CLM-0040",
+          "scenario": "needs_info_missing_field",
+          "expected": "needs_more_info (R5)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        }
+      ]
+    },
+    "hybrid_rag_sql": {
+      "total": 110,
+      "decision_accuracy": 1.0,
+      "rule_citation_accuracy": 1.0,
+      "confusion": {
+        "reject": {
+          "reject": 44
+        },
+        "needs_more_info": {
+          "needs_more_info": 22
+        },
+        "approve": {
+          "approve": 44
+        }
+      },
+      "errors": []
+    }
+  },
+  "handwritten_messy": {
+    "baseline": {
+      "total": 10,
+      "decision_accuracy": 0.5,
+      "rule_citation_accuracy": 0.5,
+      "confusion": {
+        "reject": {
+          "reject": 1,
+          "approve": 2
+        },
+        "approve": {
+          "approve": 4,
+          "reject": 1,
+          "needs_more_info": 1
+        },
+        "needs_more_info": {
+          "approve": 1
+        }
+      },
+      "errors": [
+        {
+          "claim_id": "HW-004",
+          "scenario": "hw_two_night_hotel_within_cap",
+          "expected": "approve (R10)",
+          "predicted": "reject (R3)",
+          "reason": "Baseline: hotel bill exceeds INR 4000."
+        },
+        {
+          "claim_id": "HW-005",
+          "scenario": "hw_l1_train_grade_violation",
+          "expected": "reject (R4)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "HW-006",
+          "scenario": "hw_missing_gst_above_500",
+          "expected": "needs_more_info (R6)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "HW-008",
+          "scenario": "hw_daytime_cab_1130am",
+          "expected": "reject (R2)",
+          "predicted": "approve (R10)",
+          "reason": "Baseline: single-bill flat threshold passed."
+        },
+        {
+          "claim_id": "HW-010",
+          "scenario": "hw_unstructured_cab_prose",
+          "expected": "approve (R10)",
+          "predicted": "needs_more_info (R5)",
+          "reason": "Baseline: bill amount missing or unreadable."
+        }
+      ]
+    },
+    "rule_sql_engine": {
+      "total": 10,
+      "decision_accuracy": 0.8,
+      "rule_citation_accuracy": 0.8,
+      "confusion": {
+        "reject": {
+          "reject": 3
+        },
+        "approve": {
+          "approve": 4,
+          "needs_more_info": 2
+        },
+        "needs_more_info": {
+          "needs_more_info": 1
+        }
+      },
+      "errors": [
+        {
+          "claim_id": "HW-009",
+          "scenario": "hw_unstructured_prose_missing_label",
+          "expected": "approve (R10)",
+          "predicted": "needs_more_info (R5)",
+          "reason": "Needs more info: incomplete or invalid bill fields (bill_number)."
+        },
+        {
+          "claim_id": "HW-010",
+          "scenario": "hw_unstructured_cab_prose",
+          "expected": "approve (R10)",
+          "predicted": "needs_more_info (R5)",
+          "reason": "Needs more info: incomplete or invalid bill fields (bill_number, amount)."
+        }
+      ]
+    }
+  }
+}

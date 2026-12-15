@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from contextlib import contextmanager
+from datetime import date
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -112,16 +113,22 @@ def normalize_vendor(vendor: str) -> str:
 
 
 def build_engine(database_url: str) -> Engine:
-    """Create a SQLAlchemy engine with FK enforcement enabled on SQLite."""
+    """Create a SQLAlchemy engine with FK enforcement and concurrency timeouts."""
+    connect_args: dict[str, Any] = {}
     if database_url.startswith("sqlite:///"):
         db_path = Path(database_url.replace("sqlite:///", "", 1))
         db_path.parent.mkdir(parents=True, exist_ok=True)
-    engine = create_engine(database_url, future=True)
+        connect_args["timeout"] = 30
+        connect_args["check_same_thread"] = False
+    engine = create_engine(database_url, connect_args=connect_args, future=True)
     if database_url.startswith("sqlite"):
         @event.listens_for(engine, "connect")
         def _set_sqlite_pragma(dbapi_conn: Any, _record: Any) -> None:
             cursor = dbapi_conn.cursor()
             cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.execute("PRAGMA busy_timeout=30000")
+            if ":memory:" not in database_url:
+                cursor.execute("PRAGMA journal_mode=WAL")
             cursor.close()
     return engine
 
@@ -286,14 +293,27 @@ def get_employee_claims(
     start_date: str,
     end_date: str,
 ) -> list[dict[str, Any]]:
-    """Fetch employee history records within a date range using the composite index."""
+    """Fetch both newly submitted claims and seeded historical records for an employee."""
+    is_sqlite = engine.dialect.name == "sqlite"
+    start_param: Any = start_date if is_sqlite else date.fromisoformat(start_date)
+    end_param: Any = end_date if is_sqlite else date.fromisoformat(end_date)
     sql = text(
         """
-        SELECT history_id, employee_id, CAST(claim_date AS TEXT) AS claim_date,
-               vendor, bill_number, amount, category
-        FROM claims_history
-        WHERE employee_id = :employee_id
-          AND CAST(claim_date AS TEXT) BETWEEN :start_date AND :end_date
+        SELECT 'submitted' AS source, c.claim_id AS record_id, c.employee_id,
+               CAST(b.bill_date AS TEXT) AS claim_date, b.vendor, b.bill_number,
+               b.amount, b.category, d.decision, d.rule_number
+        FROM claims c
+        JOIN bills b ON b.claim_id = c.claim_id
+        JOIN decisions d ON d.claim_id = c.claim_id
+        WHERE c.employee_id = :employee_id
+          AND b.bill_date BETWEEN :start_date AND :end_date
+        UNION ALL
+        SELECT 'claims_history' AS source, CAST(h.history_id AS TEXT) AS record_id, h.employee_id,
+               CAST(h.claim_date AS TEXT) AS claim_date, h.vendor, h.bill_number,
+               h.amount, h.category, 'approve' AS decision, 'R10' AS rule_number
+        FROM claims_history h
+        WHERE h.employee_id = :employee_id
+          AND h.claim_date BETWEEN :start_date AND :end_date
         ORDER BY claim_date DESC
         LIMIT 100
         """
@@ -301,7 +321,7 @@ def get_employee_claims(
     with engine.connect() as conn:
         rows = conn.execute(
             sql,
-            {"employee_id": employee_id, "start_date": start_date, "end_date": end_date},
+            {"employee_id": employee_id, "start_date": start_param, "end_date": end_param},
         ).mappings()
         return [dict(r) for r in rows]
 
@@ -314,6 +334,7 @@ def save_claim_and_decision(
     rule_number: str,
     reason: str,
     model_version: str,
+    evidence: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Persist claim, bill, decision, and audit log atomically in one transaction.
 
@@ -408,6 +429,7 @@ def save_claim_and_decision(
                         "bill_date": str(bill_date),
                         "amount": amount,
                         "category": category,
+                        "evidence": evidence or {},
                     }
                 ),
             },

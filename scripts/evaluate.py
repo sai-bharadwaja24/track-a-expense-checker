@@ -1,8 +1,7 @@
-"""Evaluate Baseline vs. Hybrid SQL+RAG Decision Engine on dev and sealed test sets."""
+"""Development-only evaluation script (never accesses or scores final holdout labels)."""
 
 from __future__ import annotations
 
-import csv
 import json
 import sys
 from collections import Counter, defaultdict
@@ -22,8 +21,8 @@ from src.core.decision_engine import evaluate_claim
 from src.core.policy_rag import PolicyRetriever, load_policy_rules
 
 
-def _reset_eval_tables(engine: Any) -> None:
-    """Clear active claim/bill/decision tables between split evaluations while keeping 50k history."""
+def reset_eval_tables(engine: Any) -> None:
+    """Clear active claim/bill/decision tables between evaluations while preserving 50k history."""
     with engine.begin() as conn:
         conn.execute(text("DELETE FROM audit_log"))
         conn.execute(text("DELETE FROM decisions"))
@@ -31,7 +30,7 @@ def _reset_eval_tables(engine: Any) -> None:
         conn.execute(text("DELETE FROM claims"))
 
 
-def _resolve_pdf_paths(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def resolve_pdf_paths(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Resolve relative pdf_path strings against PROJECT_ROOT."""
     resolved = []
     for rec in records:
@@ -44,7 +43,7 @@ def _resolve_pdf_paths(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return resolved
 
 
-def _score_predictions(
+def score_predictions(
     truth: list[dict[str, str]],
     preds: list[dict[str, Any]],
 ) -> dict[str, Any]:
@@ -83,85 +82,62 @@ def _score_predictions(
     }
 
 
-def run_evaluation(database_url: str | None = None) -> dict[str, Any]:
-    """Run Baseline and Hybrid Engine on dev and sealed test sets and export predictions."""
+def run_dev_evaluation(database_url: str | None = None) -> dict[str, Any]:
+    """Evaluate Baseline and Hybrid Engine strictly on development splits."""
     settings = load_settings(database_url)
     engine = build_engine(settings.database_url)
     rules = load_policy_rules(PROJECT_ROOT / "policy" / "rules.json")
     retriever = PolicyRetriever(rules)
 
     data_dir = PROJECT_ROOT / "data" / "generated"
-    dev_records = _resolve_pdf_paths(
+    dev_inputs = resolve_pdf_paths(
         [json.loads(l) for l in (data_dir / "dev_claims.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
     )
-    test_inputs = _resolve_pdf_paths(
-        [json.loads(l) for l in (data_dir / "test_claims_sealed.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
-    )
-    test_labels = [
-        json.loads(l) for l in (data_dir / "test_labels_sealed.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()
+    dev_labels = [
+        json.loads(l) for l in (data_dir / "dev_labels.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()
     ]
 
-    # 1. Dev set evaluation
-    _reset_eval_tables(engine)
-    dev_base_preds = [evaluate_baseline(r) for r in dev_records]
-    dev_sys_preds = [evaluate_claim(r, engine=engine, settings=settings, retriever=retriever, persist=True) for r in dev_records]
-    dev_base_metrics = _score_predictions(dev_records, dev_base_preds)
-    dev_sys_metrics = _score_predictions(dev_records, dev_sys_preds)
+    reset_eval_tables(engine)
+    dev_base_preds = [evaluate_baseline(r) for r in dev_inputs]
+    dev_sys_preds = [
+        evaluate_claim(r, engine=engine, settings=settings, retriever=retriever, persist=True)
+        for r in dev_inputs
+    ]
+    dev_base_metrics = score_predictions(dev_labels, dev_base_preds)
+    dev_sys_metrics = score_predictions(dev_labels, dev_sys_preds)
 
-    # 2. Sealed test set evaluation
-    _reset_eval_tables(engine)
-    test_base_preds = [evaluate_baseline(r) for r in test_inputs]
-    test_sys_preds = [evaluate_claim(r, engine=engine, settings=settings, retriever=retriever, persist=True) for r in test_inputs]
-    test_base_metrics = _score_predictions(test_labels, test_base_preds)
-    test_sys_metrics = _score_predictions(test_labels, test_sys_preds)
-
-    # 3. Handwritten messy prose stress-test (honest error analysis beyond templates)
     hw_path = data_dir / "handwritten_messy.jsonl"
     hw_summary = None
     if hw_path.exists():
-        hw_records = _resolve_pdf_paths(
+        hw_records = resolve_pdf_paths(
             [json.loads(l) for l in hw_path.read_text(encoding="utf-8").splitlines() if l.strip()]
         )
-        _reset_eval_tables(engine)
+        reset_eval_tables(engine)
         hw_base_preds = [evaluate_baseline(r) for r in hw_records]
-        hw_sys_preds = [evaluate_claim(r, engine=engine, settings=settings, retriever=retriever, persist=True) for r in hw_records]
+        hw_sys_preds = [
+            evaluate_claim(r, engine=engine, settings=settings, retriever=retriever, persist=True)
+            for r in hw_records
+        ]
         hw_summary = {
-            "baseline": _score_predictions(hw_records, hw_base_preds),
-            "rule_sql_engine": _score_predictions(hw_records, hw_sys_preds),
+            "baseline": score_predictions(hw_records, hw_base_preds),
+            "rule_sql_engine": score_predictions(hw_records, hw_sys_preds),
         }
 
-    # 4. Export committed predictions file in template format
     pred_dir = PROJECT_ROOT / "predictions"
     pred_dir.mkdir(parents=True, exist_ok=True)
-    pred_csv = pred_dir / "test_predictions.csv"
-    with pred_csv.open("w", newline="", encoding="utf-8") as fh:
-        writer = csv.writer(fh)
-        writer.writerow(["claim_id", "decision", "rule_number", "reason"])
-        for p in test_sys_preds:
-            writer.writerow([p["claim_id"], p["decision"], p["rule_number"], p["reason"]])
-
     summary = {
-        "dev": {"baseline": dev_base_metrics, "hybrid_sql_rag": dev_sys_metrics},
-        "sealed_test": {"baseline": test_base_metrics, "hybrid_sql_rag": test_sys_metrics},
+        "dev": {"baseline": dev_base_metrics, "hybrid_rag_sql": dev_sys_metrics},
         "handwritten_messy": hw_summary,
-        "predictions_file": str(pred_csv),
     }
-
-    report_path = pred_dir / "eval_summary.json"
+    report_path = pred_dir / "dev_eval_summary.json"
     report_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
-    print("=== Track A Evaluation Summary ===")
+    print("=== Track A Development Evaluation Summary ===")
     print(
         f"Dev Set (n={dev_sys_metrics['total']}): "
         f"Baseline Acc={dev_base_metrics['decision_accuracy']:.2%} | "
         f"Engine Acc={dev_sys_metrics['decision_accuracy']:.2%} | "
         f"Rule Citation Acc={dev_sys_metrics['rule_citation_accuracy']:.2%}"
-    )
-    print(
-        f"Sealed Test (n={test_sys_metrics['total']}): "
-        f"Baseline Acc={test_base_metrics['decision_accuracy']:.2%} | "
-        f"Engine Acc={test_sys_metrics['decision_accuracy']:.2%} | "
-        f"Rule Citation Acc={test_sys_metrics['rule_citation_accuracy']:.2%}"
     )
     if hw_summary:
         hw_eng = hw_summary["rule_sql_engine"]
@@ -172,9 +148,9 @@ def run_evaluation(database_url: str | None = None) -> dict[str, Any]:
             f"Engine Acc={hw_eng['decision_accuracy']:.2%} | "
             f"Errors={len(hw_eng['errors'])}"
         )
-    print(f"Predictions written -> {pred_csv}")
+    print(f"Development summary written -> {report_path}")
     return summary
 
 
 if __name__ == "__main__":
-    run_evaluation()
+    run_dev_evaluation()

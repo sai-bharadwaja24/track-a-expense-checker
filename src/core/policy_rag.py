@@ -130,6 +130,34 @@ class PolicyRetriever:
             results.append(rule)
         return results
 
+    def retrieve_for_claim(
+        self,
+        claim: dict[str, Any],
+        extracted: dict[str, Any],
+        top_k: int = 5,
+    ) -> list[dict[str, Any]]:
+        """Retrieve relevant policy evidence combining TF-IDF ranking with category/general rules."""
+        category = str(extracted.get("category") or "general")
+        query = (
+            f"{category} expense claim amount {extracted.get('amount')} "
+            f"gst {extracted.get('gst_raw') or 'missing'} train {extracted.get('train_class') or ''} "
+            f"grade {claim.get('employee_grade')} purpose {claim.get('trip_purpose', '')}"
+        )
+        ranked = self.retrieve(query, top_k=len(self.rules))
+        selected: list[dict[str, Any]] = []
+        seen: set[str] = set()
+
+        # Ensure matching category rule and core completeness/GST/duplicate rules are surfaced
+        for rule in ranked:
+            if rule["category"] == category or rule["rule_number"] in ("R5", "R6", "R7"):
+                selected.append(rule)
+                seen.add(rule["rule_number"])
+        for rule in ranked:
+            if rule["rule_number"] not in seen and len(selected) < top_k:
+                selected.append(rule)
+                seen.add(rule["rule_number"])
+        return selected[: max(top_k, len(selected))] if len(selected) <= top_k else selected[:top_k]
+
     def keyword_lookup(self, query: str, top_k: int = 3) -> list[dict[str, Any]]:
         """Plain keyword-overlap baseline used to benchmark against TF-IDF RAG."""
         tokens = set(re.findall(r"[a-z0-9]+", query.lower()))

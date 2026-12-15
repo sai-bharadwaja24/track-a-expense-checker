@@ -15,9 +15,13 @@ env/
 
 # Generated large data & local DB volumes (scripts recreate these)
 data/generated/
+data/holdout/
 data/raw/
 *.parquet
 *.db
+*.db-shm
+*.db-wal
+*.db-journal
 *.sqlite
 pgdata/
 
